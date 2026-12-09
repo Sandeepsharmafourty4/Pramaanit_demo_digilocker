@@ -1,0 +1,38 @@
+{
+  "name": "digilocker-document-poc",
+  "version": "0.1.0",
+  "description": "Standalone Decentro DigiLocker Document Retrieval POC",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @digilocker-poc/api",
+    "dev:api": "npm run dev --workspace @digilocker-poc/api",
+    "dev:web": "npm run dev --workspace @digilocker-poc/web",
+    "build": "npm run build --workspace @digilocker-poc/api && npm run build --workspace @digilocker-poc/web",
+    "start": "npm run start --workspace @digilocker-poc/api",
+    "start:web": "npm run start --workspace @digilocker-poc/web",
+    "typecheck": "npm run typecheck --workspace @digilocker-poc/api && npm run typecheck --workspace @digilocker-poc/web",
+    "test": "tsx --test tests/**/*.test.ts",
+    "verify:env-ignore": "node scripts/verify-env-gitignore.mjs",
+    "verify:no-express": "node scripts/verify-no-express.mjs",
+    "verify:no-public-poc-token": "node scripts/verify-no-public-poc-token.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "decentro",
+    "digilocker",
+    "poc"
+  ],
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}
