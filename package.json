@@ -14,6 +14,7 @@
     "dev:web": "npm run dev --workspace @digilocker-poc/web",
     "build": "npm run build --workspace @digilocker-poc/api && npm run build --workspace @digilocker-poc/web",
     "start": "npm run start --workspace @digilocker-poc/api",
+    "start:api": "npm run start --workspace @digilocker-poc/api",
     "start:web": "npm run start --workspace @digilocker-poc/web",
     "typecheck": "npm run typecheck --workspace @digilocker-poc/api && npm run typecheck --workspace @digilocker-poc/web",
     "test": "tsx --test tests/**/*.test.ts",
