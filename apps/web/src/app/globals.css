@@ -1,22 +1,34 @@
 :root {
-  --bg: #f4f6f5;
+  /* Pramaanit Master Design–aligned tokens (FLOW-04 / FLOW-07 visual language) */
+  --nav: #070707;
+  --bg: #f8fafc;
+  --body: #f8fafc;
   --surface: #ffffff;
-  --ink: #121412;
-  --muted: #5c6560;
-  --line: #e3e8e4;
-  --lime: #b7f24c;
+  --ink: #0f172a;
+  --text-black: #1a1a1a;
+  --muted: #475569;
+  --line: #e2e8f0;
+  --lime: #cbfc87;
+  --lime-hover: #c0ef7f;
   --lime-deep: #8fd122;
-  --lime-soft: #eef9d6;
-  --danger: #c62828;
+  --lime-soft: #ecfed4;
+  --lime-disabled-text: #6a8346;
+  --sidebar-active-text: #064733;
+  --danger: #d00416;
   --danger-soft: #fdecea;
-  --ok: #1b7a3d;
+  --ok: #236246;
   --ok-soft: #e8f6ec;
-  --shadow: 0 10px 30px rgba(18, 20, 18, 0.06);
+  --amber: #805b15;
+  --shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
   --radius: 16px;
-  --radius-sm: 12px;
-  --control-height: 48px;
-  --font: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --control-height: 40px;
+  --sidebar-width: 240px;
+  --font: var(--font-inter, "Inter"), system-ui, sans-serif;
   --max: 440px;
+  --content-max: 1120px;
 }
 
 *,
@@ -31,7 +43,8 @@ body {
   min-height: 100%;
   font-family: var(--font);
   color: var(--ink);
-  background: linear-gradient(180deg, #eef3ef 0%, var(--bg) 40%, #eef2f0 100%);
+  background: var(--body);
+  -webkit-font-smoothing: antialiased;
 }
 
 button,
