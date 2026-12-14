@@ -14,6 +14,43 @@ export function sendJson(
   res.end(body);
 }
 
+/**
+ * Stream a decoded file to the authenticated client.
+ * Never log buffer contents. Filename is sanitized for Content-Disposition.
+ */
+export function sendBinaryFile(
+  res: ServerResponse,
+  statusCode: number,
+  input: {
+    buffer: Buffer;
+    mimeType: string;
+    fileName: string;
+  },
+): void {
+  const safeName = sanitizeDownloadFileName(input.fileName);
+  const mimeType = input.mimeType.trim() || "application/octet-stream";
+  res.statusCode = statusCode;
+  res.setHeader("content-type", mimeType);
+  res.setHeader("content-length", input.buffer.byteLength);
+  res.setHeader(
+    "content-disposition",
+    `attachment; filename="${safeName}"`,
+  );
+  res.setHeader("cache-control", "no-store");
+  res.setHeader("x-content-type-options", "nosniff");
+  res.end(input.buffer);
+}
+
+/** ASCII-safe attachment filename — strips path separators and control chars. */
+export function sanitizeDownloadFileName(raw: string): string {
+  const base = raw
+    .replace(/[/\\?%*:|"<>]/g, "")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .trim();
+  const cleaned = base.replace(/[^\w.\- ()[\]]+/g, "_").slice(0, 128);
+  return cleaned.length > 0 ? cleaned : "document.bin";
+}
+
 function safeClientErrorDetails(details: unknown): Record<string, unknown> | undefined {
   if (!details || typeof details !== "object" || Array.isArray(details)) {
     return undefined;

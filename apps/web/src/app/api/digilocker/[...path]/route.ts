@@ -16,6 +16,11 @@ type RouteContext = {
 /** Host-only, once per process — never log tokens or full URLs with credentials. */
 let loggedUpstreamHost = false;
 
+function isJsonContentType(contentType: string | null): boolean {
+  if (!contentType) return false;
+  return /application\/json|text\/json/i.test(contentType);
+}
+
 async function proxy(
   request: NextRequest,
   context: RouteContext,
@@ -90,6 +95,35 @@ async function proxy(
     );
   }
 
+  const contentType = upstreamResponse.headers.get("content-type");
+  const headers = new Headers();
+  if (contentType) {
+    headers.set("content-type", contentType);
+  }
+  const requestId = upstreamResponse.headers.get("x-request-id");
+  if (requestId) {
+    headers.set("x-request-id", requestId);
+  }
+  const contentDisposition = upstreamResponse.headers.get(
+    "content-disposition",
+  );
+  if (contentDisposition) {
+    headers.set("content-disposition", contentDisposition);
+  }
+  const cacheControl = upstreamResponse.headers.get("cache-control");
+  if (cacheControl) {
+    headers.set("cache-control", cacheControl);
+  }
+
+  // Binary downloads (PDF): forward bytes; do not UTF-8-decode as text.
+  if (!isJsonContentType(contentType)) {
+    const body = await upstreamResponse.arrayBuffer();
+    return new NextResponse(body, {
+      status: upstreamResponse.status,
+      headers,
+    });
+  }
+
   const responseText = await upstreamResponse.text();
   try {
     assertSafeProxyPayload(responseText, env.pocApiAccessToken);
@@ -104,16 +138,6 @@ async function proxy(
       },
       { status: 502 },
     );
-  }
-
-  const headers = new Headers();
-  const contentType = upstreamResponse.headers.get("content-type");
-  if (contentType) {
-    headers.set("content-type", contentType);
-  }
-  const requestId = upstreamResponse.headers.get("x-request-id");
-  if (requestId) {
-    headers.set("x-request-id", requestId);
   }
 
   return new NextResponse(responseText, {

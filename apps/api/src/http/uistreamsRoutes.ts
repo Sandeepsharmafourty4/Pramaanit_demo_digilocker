@@ -33,7 +33,7 @@ import {
 } from "../services/uistreams/vendorCallback.js";
 import { requirePocApiAuth } from "./auth.js";
 import { readFlowOwnership } from "./ownership.js";
-import { sendJson } from "./response.js";
+import { sendBinaryFile, sendJson } from "./response.js";
 import type { Route } from "./types.js";
 import {
   optionalBoolean,
@@ -336,6 +336,7 @@ export function createUistreamsRoutes(deps: UistreamsRouteDeps = {}): Route[] {
         });
         const documentId = requireString(body.documentId, "documentId");
         const kind = optionalString(body.kind);
+        // Sealed Base64 stays in process memory until session TTL; no Decentro re-fetch.
         const sealed = takeSealedUistreamsFile(
           session.pocSessionId,
           documentId,
@@ -348,17 +349,10 @@ export function createUistreamsRoutes(deps: UistreamsRouteDeps = {}): Route[] {
           });
         }
         const decoded = decodeDigilockerFileBase64(sealed.base64);
-        sendJson(res, 200, {
-          success: true,
-          data: {
-            documentId: sealed.documentId,
-            sourceKey: sealed.sourceKey,
-            kind: sealed.kind,
-            fileName: sealed.fileName,
-            mimeType: sealed.mimeType,
-            byteLength: decoded.byteLength,
-            note: "Base64 decoded server-side; raw bytes are not returned to the browser.",
-          },
+        sendBinaryFile(res, 200, {
+          buffer: decoded.buffer,
+          mimeType: sealed.mimeType || "application/pdf",
+          fileName: sealed.fileName || "Aadhaar.pdf",
         });
       },
     },

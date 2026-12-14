@@ -10,6 +10,7 @@ import {
 import {
   downloadDigilockerDocument,
   downloadUistreamsDocument,
+  saveBlobToDisk,
   exchangeDigilockerAccessToken,
   fetchDigilockerCallbackIntake,
   fetchDigilockerHealth,
@@ -520,7 +521,7 @@ export function DigiLockerApp({
       downloadLabel: isMockMode(state.apiMode)
         ? `Preparing MOCK download for “${doc.name}”…`
         : isUistreamsMode(state.apiMode)
-          ? `Confirming UIStreams sealed payload for “${doc.name}”…`
+          ? `Preparing Aadhaar PDF download for “${doc.name}”…`
           : `Requesting DigiLocker download for “${doc.name}”…`,
     }));
 
@@ -581,6 +582,16 @@ export function DigiLockerApp({
               "Mock document package prepared. Live Decentro download is not claimed.",
             successMetaHtml: `<strong>MOCK download result</strong><br />File: ${escapeHtml(String(file.fileName))}<br />MIME: ${escapeHtml(String(file.mimeType))}<br />Bytes (mock): ${escapeHtml(String(file.sizeBytes))}<br />Note: ${escapeHtml(String(file.note))}`,
           }));
+        } else if ("blob" in file && file.blob instanceof Blob) {
+          const name = String(file.fileName || "Aadhaar.pdf");
+          saveBlobToDisk(file.blob, name);
+          setState((prev) => ({
+            ...prev,
+            downloadProgress: 100,
+            successMessage:
+              "Aadhaar PDF saved to your computer from the in-memory UIStreams session (no Decentro re-fetch).",
+            successMetaHtml: `<strong>Download complete</strong><br />File: ${escapeHtml(name)}<br />MIME: ${escapeHtml(String(file.mimeType || "application/pdf"))}<br />Bytes: ${escapeHtml(String(file.byteLength ?? file.blob.size))}`,
+          }));
         } else {
           const label =
             "fileName" in file && file.fileName
@@ -592,8 +603,8 @@ export function DigiLockerApp({
             ...prev,
             downloadProgress: 100,
             successMessage:
-              "Download confirmed at the POC API layer. File bytes remain server-side (Base64 not returned to the browser). Live Decentro integration is not claimed.",
-            successMetaHtml: `<strong>Download metadata</strong><br />File: ${escapeHtml(label)}<br />Decoded byte length: ${escapeHtml(String(file.byteLength ?? ""))}<br />Note: ${escapeHtml(String(file.note || ""))}`,
+              "Download confirmed at the POC API layer. Classic DigiLocker file bytes remain server-side metadata-only in this POC path.",
+            successMetaHtml: `<strong>Download metadata</strong><br />File: ${escapeHtml(label)}<br />Decoded byte length: ${escapeHtml(String(file.byteLength ?? ""))}<br />Note: ${escapeHtml(String("note" in file ? file.note || "" : ""))}`,
           }));
         }
         window.setTimeout(() => showScreen("success"), 350);
@@ -1394,7 +1405,9 @@ export function DigiLockerApp({
               >
                 {mock
                   ? "Download document (mock)"
-                  : "Request DigiLocker download"}
+                  : isUistreamsMode(state.apiMode)
+                    ? "Download Aadhaar.pdf"
+                    : "Request DigiLocker download"}
               </button>
               <button
                 type="button"

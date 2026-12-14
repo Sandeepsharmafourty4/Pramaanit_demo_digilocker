@@ -382,6 +382,42 @@ export async function fetchUistreamsStatus(ownership: DigilockerOwnership) {
   }>;
 }
 
+function fileNameFromContentDisposition(
+  header: string | null,
+  fallback: string,
+): string {
+  if (!header) return fallback;
+  const utfMatch = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (utfMatch?.[1]) {
+    try {
+      return decodeURIComponent(utfMatch[1].trim());
+    } catch {
+      /* fall through */
+    }
+  }
+  const plain = /filename="([^"]+)"/i.exec(header);
+  if (plain?.[1]) return plain[1];
+  const bare = /filename=([^;]+)/i.exec(header);
+  if (bare?.[1]) return bare[1].trim().replace(/^"|"$/g, "");
+  return fallback;
+}
+
+/** Trigger a browser save dialog for an in-memory Blob (no Base64 in the DOM). */
+export function saveBlobToDisk(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.rel = "noopener";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export async function downloadUistreamsDocument(input: {
   consent: boolean;
   documentId: string;
@@ -397,7 +433,10 @@ export async function downloadUistreamsDocument(input: {
 
   const response = await fetch("/api/digilocker/uistreams/download", {
     method: "POST",
-    headers: digilockerHeaders(input.ownership),
+    headers: {
+      ...digilockerHeaders(input.ownership),
+      Accept: "application/pdf, application/octet-stream, application/json",
+    },
     body: JSON.stringify({
       consent: true,
       documentId: input.documentId,
@@ -406,14 +445,45 @@ export async function downloadUistreamsDocument(input: {
       ownershipToken: input.ownership.ownershipToken,
     }),
   });
-  return parseJson(response) as Promise<{
-    success: boolean;
+
+  const contentType = response.headers.get("content-type") || "";
+  if (!response.ok) {
+    // Error envelopes remain JSON from the API.
+    await parseJson(response);
+    const error = new Error(
+      `UIStreams download failed (${response.status})`,
+    ) as ApiError;
+    error.status = response.status;
+    error.code = "request_failed";
+    throw error;
+  }
+
+  if (/application\/json/i.test(contentType)) {
+    // Legacy/metadata path — should not occur for successful PDF downloads.
+    return parseJson(response) as Promise<{
+      success: boolean;
+      data: {
+        documentId?: string;
+        byteLength?: number;
+        fileName?: string;
+        mimeType?: string;
+        note?: string;
+      };
+    }>;
+  }
+
+  const blob = await response.blob();
+  const fileName = fileNameFromContentDisposition(
+    response.headers.get("content-disposition"),
+    "Aadhaar.pdf",
+  );
+  return {
+    success: true,
     data: {
-      documentId?: string;
-      byteLength?: number;
-      fileName?: string;
-      mimeType?: string;
-      note?: string;
-    };
-  }>;
+      blob,
+      fileName,
+      mimeType: contentType.split(";")[0]?.trim() || "application/pdf",
+      byteLength: blob.size,
+    },
+  };
 }
