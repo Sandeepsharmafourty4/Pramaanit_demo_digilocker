@@ -81,11 +81,52 @@ export function buildDigilockerUpstreamRequest(
   return { url, init };
 }
 
+/**
+ * Host-only helper for safe logs/diagnostics — never include credentials.
+ */
+export function digilockerApiOriginHost(apiOrigin: string): string {
+  try {
+    return new URL(apiOrigin).host;
+  } catch {
+    return "(invalid-origin)";
+  }
+}
+
+function isLocalhostApiOrigin(origin: string): boolean {
+  try {
+    const host = new URL(origin).hostname;
+    return host === "localhost" || host === "127.0.0.1";
+  } catch {
+    return /localhost|127\.0\.0\.1/i.test(origin);
+  }
+}
+
 export function readDigilockerProxyEnv(
   source: NodeJS.ProcessEnv = process.env,
 ): DigilockerProxyEnv {
+  const configured = source.DIGILOCKER_API_ORIGIN?.trim();
+  const nodeEnv = source.NODE_ENV || "development";
+  const isProd = nodeEnv === "production";
+
+  let apiOrigin: string;
+  if (configured && configured.length > 0) {
+    apiOrigin = configured;
+  } else if (isProd) {
+    throw new Error(
+      "DIGILOCKER_API_ORIGIN is required in production (Render API origin)",
+    );
+  } else {
+    apiOrigin = "http://127.0.0.1:3010";
+  }
+
+  if (isProd && isLocalhostApiOrigin(apiOrigin)) {
+    throw new Error(
+      "DIGILOCKER_API_ORIGIN must not point at localhost in production",
+    );
+  }
+
   return {
-    apiOrigin: (source.DIGILOCKER_API_ORIGIN || "http://127.0.0.1:3010").trim(),
+    apiOrigin,
     pocApiAccessToken: (source.POC_API_ACCESS_TOKEN || "").trim(),
   };
 }

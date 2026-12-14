@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   assertSafeProxyPayload,
   buildDigilockerUpstreamRequest,
+  digilockerApiOriginHost,
   readDigilockerProxyEnv,
 } from "@/lib/server/digilockerProxy";
 
@@ -11,6 +12,9 @@ export const dynamic = "force-dynamic";
 type RouteContext = {
   params: Promise<{ path?: string[] }>;
 };
+
+/** Host-only, once per process — never log tokens or full URLs with credentials. */
+let loggedUpstreamHost = false;
 
 async function proxy(
   request: NextRequest,
@@ -27,6 +31,13 @@ async function proxy(
         },
       },
       { status: 500 },
+    );
+  }
+
+  if (!loggedUpstreamHost) {
+    loggedUpstreamHost = true;
+    console.info(
+      `[digilocker-proxy] upstream host=${digilockerApiOriginHost(env.apiOrigin)}`,
     );
   }
 
@@ -72,7 +83,7 @@ async function proxy(
         success: false,
         error: {
           code: "proxy_upstream_unreachable",
-          message: "DigiLocker API upstream is unreachable",
+          message: `DigiLocker API upstream is unreachable (${digilockerApiOriginHost(env.apiOrigin)})`,
         },
       },
       { status: 502 },

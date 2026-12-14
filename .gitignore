@@ -7,11 +7,18 @@ apps/api/dist/
 apps/web/.next/
 apps/web/out/
 
-# Environment and secrets
+# Environment and secrets (real values never committed)
 .env
-.env.*
-.env.example
-.env.*.example
+.env.local
+**/.env
+**/.env.local
+**/.env.*.local
+
+# Allow committed placeholder templates only
+!.env.example
+!**/.env.example
+!**/.env.local.example
+!**/.env.render.staging.example
 
 # Local-only staging allowlist / secret-bearing notes (do not commit)
 docs/readiness/local/

@@ -100,4 +100,79 @@ describe("DigiLocker Next.js server proxy", () => {
     assert.equal(env.pocApiAccessToken, "server-only-poc-token-16");
     assert.equal(env.apiOrigin, "http://127.0.0.1:3010");
   });
+
+  it("builds UIStreams session and status URLs against a Render origin", () => {
+    const renderOrigin = "https://pramaanit-demo-digilocker.onrender.com";
+    const env = {
+      apiOrigin: renderOrigin,
+      pocApiAccessToken: "server-only-poc-token-16",
+    };
+
+    const session = buildDigilockerUpstreamRequest({
+      method: "POST",
+      pathSegments: ["uistreams", "session"],
+      search: "",
+      incomingHeaders: new Headers({ "content-type": "application/json" }),
+      bodyText: JSON.stringify({ consent: true }),
+      env,
+    });
+    assert.equal(
+      session.url,
+      `${renderOrigin}/api/digilocker/uistreams/session`,
+    );
+
+    const status = buildDigilockerUpstreamRequest({
+      method: "GET",
+      pathSegments: ["uistreams", "status"],
+      search: "",
+      incomingHeaders: new Headers({
+        "x-poc-session-id": "poc-uis",
+        "x-poc-ownership-token": "own-uis",
+      }),
+      bodyText: null,
+      env,
+    });
+    assert.equal(
+      status.url,
+      `${renderOrigin}/api/digilocker/uistreams/status`,
+    );
+  });
+
+  it("does not treat blank DIGILOCKER_API_ORIGIN as configured", () => {
+    const env = readDigilockerProxyEnv({
+      DIGILOCKER_API_ORIGIN: "   ",
+      POC_API_ACCESS_TOKEN: "server-only-poc-token-16",
+      NODE_ENV: "development",
+    } as NodeJS.ProcessEnv);
+    assert.equal(env.apiOrigin, "http://127.0.0.1:3010");
+  });
+
+  it("requires non-localhost DIGILOCKER_API_ORIGIN in production", () => {
+    assert.throws(
+      () =>
+        readDigilockerProxyEnv({
+          NODE_ENV: "production",
+          POC_API_ACCESS_TOKEN: "server-only-poc-token-16",
+        } as NodeJS.ProcessEnv),
+      /DIGILOCKER_API_ORIGIN is required/,
+    );
+    assert.throws(
+      () =>
+        readDigilockerProxyEnv({
+          NODE_ENV: "production",
+          DIGILOCKER_API_ORIGIN: "http://127.0.0.1:3010",
+          POC_API_ACCESS_TOKEN: "server-only-poc-token-16",
+        } as NodeJS.ProcessEnv),
+      /must not point at localhost/,
+    );
+    const env = readDigilockerProxyEnv({
+      NODE_ENV: "production",
+      DIGILOCKER_API_ORIGIN: "https://pramaanit-demo-digilocker.onrender.com",
+      POC_API_ACCESS_TOKEN: "server-only-poc-token-16",
+    } as NodeJS.ProcessEnv);
+    assert.equal(
+      env.apiOrigin,
+      "https://pramaanit-demo-digilocker.onrender.com",
+    );
+  });
 });

@@ -62,3 +62,18 @@ export {
   assertUistreamsVendorCallbackAuth,
   handleUistreamsVendorCallback,
 } from "./vendorCallback.js";
+export {
+  bufferOrphanUistreamsCallback,
+  clearOrphanCallbacksForTests,
+  hasOrphanUistreamsCallback,
+  isOrphanCallbackBufferEnabled,
+  orphanCallbackBufferStats,
+  resetOrphanCallbackBufferEnabledForTests,
+  setOrphanCallbackBufferEnabledForTests,
+  takeOrphanUistreamsCallback,
+} from "./orphanCallbackBuffer.js";
+export {
+  readCallbackRelayOrigin,
+  tryPullAndApplyRelayCallback,
+  type RelayPullResult,
+} from "./callbackRelay.js";

@@ -17,7 +17,7 @@ export default function HomePage() {
 
       <div className="hub-grid">
         <Link href="/admin/cycles" className="hub-card">
-          <span className="hub-card-kicker">FLOW-04 inspired</span>
+          {/* <span className="hub-card-kicker">FLOW-04 inspired</span> */}
           <h2>Admissions Cycles &amp; DigiLocker preference</h2>
           <p>
             Cycles list, Super Admin cohort settings, and Admission Admin
@@ -25,7 +25,7 @@ export default function HomePage() {
           </p>
         </Link>
         <Link href="/student/requests" className="hub-card">
-          <span className="hub-card-kicker">FLOW-07 inspired</span>
+          {/* <span className="hub-card-kicker">FLOW-07 inspired</span> */}
           <h2>My Requests &amp; document submission UX</h2>
           <p>
             Request list, overview, upload, preview, submit confirmation,

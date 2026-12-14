@@ -24,11 +24,19 @@ This is **not** the Pramaanit production project. Pramaanit DigiLocker today is 
 ```bash
 cd digilocker-document-poc
 cp apps/api/.env.example apps/api/.env
-# Edit apps/api/.env with staging credentials when ready — do not commit real secrets
+cp apps/web/.env.local.example apps/web/.env.local
+# Edit local env files — do not commit real secrets
 npm install
 ```
 
-## Run
+**Environments**
+
+| Env | API template | Frontend template | Guide |
+|-----|--------------|-------------------|-------|
+| Local | `apps/api/.env.example` → `apps/api/.env` | `apps/web/.env.local.example` → `apps/web/.env.local` | below |
+| Render staging | `apps/api/.env.render.staging.example` (dashboard) | `apps/web/.env.render.staging.example` (dashboard) | [`deploy/RENDER_STAGING.md`](./deploy/RENDER_STAGING.md) |
+
+## Run (local)
 
 ```bash
 # Terminal 1 — API on port 3010
@@ -40,6 +48,7 @@ npm run dev:web
 npm run typecheck
 npm test
 npm run verify:no-express
+npm run verify:env-ignore
 ```
 
 - UI: **http://localhost:3001/**
@@ -51,6 +60,8 @@ Keep `DECENTRO_LIVE_CALLS_ENABLED=false` until sandbox testing succeeds.
 `DIGILOCKER_REDIRECT_URL` should target the Next.js callback (`http://localhost:3001/digilocker/callback`).
 
 **Auth note:** DigiLocker browser calls go through the Next.js server proxy (`apps/web/src/app/api/digilocker/[...path]`), which injects `POC_API_ACCESS_TOKEN` server-side. Do **not** use `NEXT_PUBLIC_POC_API_ACCESS_TOKEN`. Mock routes stay unauthenticated via rewrite.
+
+**Frontend env note:** Changing `DIGILOCKER_API_ORIGIN` requires a web restart locally, and a **rebuild/redeploy** on Render (used in `next.config.ts` rewrites and the DigiLocker proxy).
 
 ## Intended API flow
 

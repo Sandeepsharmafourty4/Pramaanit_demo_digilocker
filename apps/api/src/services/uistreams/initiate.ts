@@ -205,6 +205,24 @@ export class UistreamsInitiateService {
 
     const body = this.buildRequest(input);
 
+    const callbackParts = safeUrlParts(body.callback_url);
+    const relayOrigin = env.DIGILOCKER_UISTREAMS_CALLBACK_RELAY_ORIGIN?.trim();
+    let relayHost: string | null = null;
+    if (relayOrigin) {
+      try {
+        relayHost = new URL(relayOrigin).host;
+      } catch {
+        relayHost = null;
+      }
+    }
+    const callbackHost =
+      "host" in callbackParts ? callbackParts.host : null;
+    const sessionWebhookMismatch =
+      Boolean(callbackHost) &&
+      !/^(localhost|127\.0\.0\.1)(:|$)/i.test(callbackHost || "") &&
+      Boolean(relayHost) &&
+      callbackHost === relayHost;
+
     logger.info(
       {
         operation: "uistreams_initiate",
@@ -216,8 +234,11 @@ export class UistreamsInitiateService {
         uistream: body.uistream,
         consent: body.consent === true,
         skipSurvey: body.skip_survey ?? null,
-        callback: safeUrlParts(body.callback_url),
+        callback: callbackParts,
         redirect: safeUrlParts(body.redirect_url),
+        /** True when webhook host is remote and local relay pull is configured. */
+        remoteWebhookWithLocalRelay: sessionWebhookMismatch,
+        relayHost,
         optionalKeysPresent: {
           additional_data: body.additional_data !== undefined,
           disable_multiple_tabs: body.disable_multiple_tabs !== undefined,
@@ -231,6 +252,21 @@ export class UistreamsInitiateService {
       },
       "uistreams_initiate_request_built",
     );
+
+    if (
+      callbackHost &&
+      !/^(localhost|127\.0\.0\.1)(:|$)/i.test(callbackHost) &&
+      !relayOrigin
+    ) {
+      logger.warn(
+        {
+          operation: "uistreams_initiate",
+          callbackHost,
+          note: "callback_url is a remote host but DIGILOCKER_UISTREAMS_CALLBACK_RELAY_ORIGIN is unset — Decentro webhook will not update this process's in-memory session",
+        },
+        "uistreams_callback_session_host_mismatch",
+      );
+    }
 
     if (shouldEnforceLiveGate(this.options)) {
       assertDecentroLiveCallsEnabled("uistreams_initiate");

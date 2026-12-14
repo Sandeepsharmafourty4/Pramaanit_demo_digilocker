@@ -147,6 +147,42 @@ const envSchema = z.object({
     .int()
     .positive()
     .default(15 * 1024 * 1024),
+  /**
+   * When true, vendor callbacks with no matching in-process session are buffered
+   * (so an allowlisted public host can later hand them to the initiate process).
+   * Enable on the public webhook host (e.g. Render). Keep false on pure local unless testing.
+   */
+  DIGILOCKER_UISTREAMS_BUFFER_ORPHAN_CALLBACKS: z
+    .string()
+    .default("false")
+    .transform((value) => value.toLowerCase() === "true"),
+  /** TTL for orphaned callback payloads (ms). Default 20 minutes. */
+  DIGILOCKER_UISTREAMS_ORPHAN_CALLBACK_TTL_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(20 * 60 * 1000),
+  /** Cap concurrent orphan buffers (DoS guard). Default 32. */
+  DIGILOCKER_UISTREAMS_ORPHAN_CALLBACK_MAX_ENTRIES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(32),
+  /**
+   * Local-dev only: origin of the allowlisted public API that buffers Decentro
+   * webhooks (e.g. https://pramaanit-demo-digilocker.onrender.com). When set,
+   * status polling claims buffered callbacks into the local session store.
+   * Empty → disabled. Never put secrets in this URL.
+   */
+  DIGILOCKER_UISTREAMS_CALLBACK_RELAY_ORIGIN: z
+    .string()
+    .optional()
+    .transform((value) => {
+      if (value === undefined) return undefined;
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    })
+    .pipe(z.string().url().optional()),
 });
 
 const parsed = envSchema.safeParse(process.env);

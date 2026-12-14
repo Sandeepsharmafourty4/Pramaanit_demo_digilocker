@@ -33,6 +33,7 @@ import type {
   ScreenName,
   UiDocument,
 } from "@/lib/types";
+import { isUistreamsCallbackReturn } from "@/lib/uistreamsCallbackMode";
 
 const MODE_STORAGE_KEY = "digilocker_poc_api_mode";
 const FLOW_STORAGE_KEY = "digilocker_poc_flow";
@@ -41,7 +42,7 @@ const UISTREAMS_POLL_MAX_MS = 120_000;
 
 const initialState: FlowState = {
   screen: "welcome",
-  apiMode: "mock",
+  apiMode: "uistreams",
   sessionId: null,
   referenceId: null,
   initialDecentroTransactionId: null,
@@ -604,12 +605,24 @@ export function DigiLockerApp({
       });
   }
 
-  async function handleCallbackBoot(search: string, ownership?: {
-    pocSessionId: string | null;
-    ownershipToken: string | null;
-  }) {
+  async function handleCallbackBoot(
+    search: string,
+    ownership?: {
+      pocSessionId: string | null;
+      ownershipToken: string | null;
+    },
+    restoredApiMode?: ApiMode | null,
+  ) {
     const savedMode = sessionStorage.getItem(MODE_STORAGE_KEY);
-    if (savedMode === "uistreams") {
+    const useUistreams = isUistreamsCallbackReturn({
+      modeStorage: savedMode,
+      restoredApiMode: restoredApiMode ?? null,
+      search,
+    });
+
+    if (useUistreams) {
+      // Heal mode key when FLOW/query identified UIStreams but MODE_STORAGE was missing.
+      persistMode("uistreams");
       setState((prev) => ({
         ...prev,
         apiMode: "uistreams",
@@ -796,10 +809,14 @@ export function DigiLockerApp({
       await refreshDigilockerHealth();
       const path = initialPath.replace(/\/$/, "") || "/";
       if (path === "/digilocker/callback") {
-        await handleCallbackBoot(initialSearch || window.location.search, {
-          pocSessionId: merged.pocSessionId,
-          ownershipToken: merged.ownershipToken,
-        });
+        await handleCallbackBoot(
+          initialSearch || window.location.search,
+          {
+            pocSessionId: merged.pocSessionId,
+            ownershipToken: merged.ownershipToken,
+          },
+          merged.apiMode,
+        );
         return;
       }
       showScreen("welcome");

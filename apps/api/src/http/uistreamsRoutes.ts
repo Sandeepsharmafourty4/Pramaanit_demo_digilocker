@@ -7,6 +7,7 @@ import {
   describeUistreamsCallbackForgeProtection,
   getUistreamsVendorCallbackPath,
 } from "../services/uistreams/callbackPath.js";
+import { tryPullAndApplyRelayCallback } from "../services/uistreams/callbackRelay.js";
 import { DECENTRO_UISTREAMS_ENDPOINTS } from "../services/uistreams/endpoints.js";
 import {
   assertUistreamsEnabled,
@@ -14,6 +15,12 @@ import {
   uistreamsIntegrationStatus,
 } from "../services/uistreams/featureFlag.js";
 import { UistreamsInitiateService } from "../services/uistreams/initiate.js";
+import {
+  bufferOrphanUistreamsCallback,
+  isOrphanCallbackBufferEnabled,
+  orphanCallbackBufferStats,
+  takeOrphanUistreamsCallback,
+} from "../services/uistreams/orphanCallbackBuffer.js";
 import type { UistreamsServiceOptions } from "../services/uistreams/serviceOptions.js";
 import {
   requireOwnedUistreamsFlowSession,
@@ -94,9 +101,15 @@ export function createUistreamsRoutes(deps: UistreamsRouteDeps = {}): Route[] {
               "callback_acknowledgement_body",
               "callback_retry_policy",
             ],
+            orphanCallbackBuffer: orphanCallbackBufferStats(),
+            callbackRelayOriginHost: env.DIGILOCKER_UISTREAMS_CALLBACK_RELAY_ORIGIN
+              ? safeUrlHost(env.DIGILOCKER_UISTREAMS_CALLBACK_RELAY_ORIGIN)
+              : null,
             stagingNotes: [
               "Decentro returns responseKey error_callback_url (E00009) until support@decentro.tech allowlists the staging callback_url host/path.",
               "Ingress-token path is required for forge protection; register the full callback_url Decentro will POST to (aligned path includes ingress token).",
+              "Browser redirect_url is not the vendor webhook. Documents arrive via S2S callback_url only.",
+              "Render E2E: initiate + callback_url + status must share the Render API process; leave CALLBACK_RELAY_ORIGIN unset and BUFFER_ORPHAN_CALLBACKS=false.",
             ],
           },
         });
@@ -166,13 +179,81 @@ export function createUistreamsRoutes(deps: UistreamsRouteDeps = {}): Route[] {
             code: "validation_error",
           });
         }
-        const result = handleUistreamsVendorCallback(req.body);
-        // Minimal ack only — do not return session/ownership metadata to the public webhook.
+        try {
+          const result = handleUistreamsVendorCallback(req.body);
+          // Minimal ack only — do not return session/ownership metadata to the public webhook.
+          sendJson(res, 200, {
+            success: true,
+            data: {
+              acknowledged: true,
+              duplicate: result.duplicate,
+              buffered: false,
+            },
+          });
+        } catch (error) {
+          // Allowlisted public host may receive Decentro POSTs for sessions
+          // created on another process (local initiate). Buffer for relay claim.
+          if (
+            error instanceof AppError &&
+            error.code === "session_not_found" &&
+            isOrphanCallbackBufferEnabled()
+          ) {
+            const body = req.body as Record<string, unknown>;
+            const txnId =
+              typeof body.initialDecentroTxnId === "string"
+                ? body.initialDecentroTxnId.trim()
+                : "";
+            if (!txnId) {
+              throw error;
+            }
+            const buffered = bufferOrphanUistreamsCallback({
+              initialDecentroTxnId: txnId,
+              payload: req.body,
+            });
+            sendJson(res, 200, {
+              success: true,
+              data: {
+                acknowledged: true,
+                duplicate: false,
+                buffered: true,
+                expiresAt: buffered.expiresAt,
+              },
+            });
+            return;
+          }
+          throw error;
+        }
+      },
+    },
+    {
+      method: "POST",
+      path: "/api/digilocker/uistreams/relay/claim",
+      handler: (req, res) => {
+        requirePocApiAuth(req);
+        assertUistreamsEnabled("uistreams_relay_claim");
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const fromQuery = optionalString(req.query.initialDecentroTxnId);
+        const initialDecentroTxnId = requireString(
+          body.initialDecentroTxnId ?? fromQuery,
+          "initialDecentroTxnId",
+        );
+        const orphan = takeOrphanUistreamsCallback(initialDecentroTxnId);
+        if (!orphan) {
+          throw new AppError("No buffered UIStreams callback for transaction", {
+            statusCode: 404,
+            code: "orphan_callback_not_found",
+          });
+        }
+        // Return raw vendor payload for the initiate host to apply locally.
+        // Caller must be POC-authenticated. Never log payload.
         sendJson(res, 200, {
           success: true,
           data: {
-            acknowledged: true,
-            duplicate: result.duplicate,
+            claimed: true,
+            initialDecentroTxnId: orphan.initialDecentroTxnId,
+            receivedAt: orphan.receivedAt,
+            payloadBytes: orphan.payloadBytes,
+            payload: orphan.payload,
           },
         });
       },
@@ -180,12 +261,22 @@ export function createUistreamsRoutes(deps: UistreamsRouteDeps = {}): Route[] {
     {
       method: "GET",
       path: "/api/digilocker/uistreams/status",
-      handler: (req, res) => {
+      handler: async (req, res) => {
         requirePocApiAuth(req);
         // Headers only — never accept ownershipToken from query (access-log leakage).
         const ownership = readFlowOwnership({
           headers: req.headers,
         });
+        requireOwnedUistreamsFlowSession({
+          pocSessionId: ownership.pocSessionId,
+          ownershipToken: ownership.ownershipToken,
+        });
+
+        const relay = await tryPullAndApplyRelayCallback({
+          pocSessionId: ownership.pocSessionId,
+          ownershipToken: ownership.ownershipToken,
+        });
+
         const session = requireOwnedUistreamsFlowSession({
           pocSessionId: ownership.pocSessionId,
           ownershipToken: ownership.ownershipToken,
@@ -195,6 +286,21 @@ export function createUistreamsRoutes(deps: UistreamsRouteDeps = {}): Route[] {
           data: {
             mode: "uistreams",
             flow: toPublicUistreamsSession(session),
+            relay:
+              relay.attempted === false
+                ? { attempted: false, reason: relay.reason }
+                : relay.claimed
+                  ? {
+                      attempted: true,
+                      claimed: true,
+                      relayHost: relay.relayHost,
+                    }
+                  : {
+                      attempted: true,
+                      claimed: false,
+                      reason: relay.reason,
+                      relayHost: relay.relayHost,
+                    },
             documents: session.documents.map((doc) => ({
               id: doc.id,
               sourceKey: doc.sourceKey,
