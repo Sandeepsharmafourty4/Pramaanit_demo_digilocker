@@ -1293,3 +1293,157 @@ a.button {
 .digilocker-page .app-shell {
   padding-top: 16px;
 }
+
+button.dropzone {
+  width: 100%;
+  font: inherit;
+  min-height: 0;
+}
+
+.student-main > .button,
+.student-main > a.button {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.doc-requirement-status {
+  margin: -6px 0 14px;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.mock-banner,
+.live-banner {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.mock-banner {
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  color: #9a3412;
+}
+
+.live-banner {
+  background: #ecfdf3;
+  border: 1px solid #86efac;
+  color: #166534;
+}
+
+.form-error {
+  margin: 0 0 12px;
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+
+.picker-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.45);
+  padding: 0;
+}
+
+.picker-sheet-card {
+  width: min(520px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 16px 24px;
+  background: var(--surface);
+  border-radius: 16px 16px 0 0;
+}
+
+.picker-sheet-card .button {
+  width: 100%;
+}
+
+.preview-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.preview-meta span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.preview-pdf,
+.preview-image {
+  width: 100%;
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+
+.preview-pdf {
+  height: min(480px, 62vh);
+}
+
+.preview-image {
+  max-height: 480px;
+  object-fit: contain;
+}
+
+.submit-facts {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+
+.submit-facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.submit-facts dt {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.submit-facts dd {
+  margin: 0;
+  font-weight: 650;
+  text-align: right;
+}
+
+.chip-match {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.chip-mismatch {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.text-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .preview-pdf {
+    height: 52vh;
+  }
+}

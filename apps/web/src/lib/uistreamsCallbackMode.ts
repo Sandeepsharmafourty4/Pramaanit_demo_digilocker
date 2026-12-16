@@ -1,5 +1,5 @@
 /**
- * Detect Atomic UIStreams browser return vs Classic DigiLocker callback.
+ * Detect Atomic UIStreams browser return for `/digilocker/callback`.
  * Pure helpers — safe to unit-test without React.
  */
 
@@ -21,8 +21,7 @@ export function readCallbackResponseKey(search: string): string {
 }
 
 /**
- * True when the SPA `/digilocker/callback` return should use UIStreams status
- * (never Classic GET /api/digilocker/callback).
+ * True when the SPA `/digilocker/callback` return should poll UIStreams status.
  */
 export function isUistreamsCallbackReturn(input: {
   modeStorage: string | null | undefined;

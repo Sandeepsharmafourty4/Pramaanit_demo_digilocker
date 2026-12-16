@@ -1,4 +1,5 @@
-export type ApiMode = "mock" | "digilocker" | "uistreams";
+/** User-facing DigiLocker journey modes. Classic DigiLocker is not offered in the UI. */
+export type ApiMode = "mock" | "uistreams";
 
 export type ScreenName =
   | "welcome"

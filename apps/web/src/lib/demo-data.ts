@@ -35,6 +35,8 @@ export type DemoDocument = {
   id: string;
   name: string;
   status: DemoDocStatus;
+  /** Opaque requirement code. Not a government identifier. */
+  typeCode: string;
 };
 
 export type DemoRequest = {
@@ -99,12 +101,28 @@ export const DEMO_REQUESTS: DemoRequest[] = [
     initials: "AU",
     expiresHint: "Expires in 2 days",
     submitted: 0,
-    total: 2,
+    total: 3,
     status: "Documents Pending",
     filterBucket: "action",
     documents: [
-      { id: "cert", name: "Academic Certificate", status: "pending" },
-      { id: "mark", name: "Academic Marksheet", status: "pending" },
+      {
+        id: "marksheet-10",
+        name: "10th Marksheet",
+        status: "pending",
+        typeCode: "10TH_MARKSHEET",
+      },
+      {
+        id: "cert",
+        name: "Academic Certificate",
+        status: "pending",
+        typeCode: "ACADEMIC_CERTIFICATE",
+      },
+      {
+        id: "aadhaar",
+        name: "Aadhaar",
+        status: "pending",
+        typeCode: "GOVERNMENT_ID",
+      },
     ],
   },
   {
@@ -119,8 +137,18 @@ export const DEMO_REQUESTS: DemoRequest[] = [
     status: "Expired",
     filterBucket: "expired",
     documents: [
-      { id: "cert", name: "Academic Certificate", status: "submitted" },
-      { id: "mark", name: "Academic Marksheet", status: "pending" },
+      {
+        id: "cert",
+        name: "Academic Certificate",
+        status: "submitted",
+        typeCode: "ACADEMIC_CERTIFICATE",
+      },
+      {
+        id: "mark",
+        name: "Academic Marksheet",
+        status: "pending",
+        typeCode: "ACADEMIC_MARKSHEET",
+      },
     ],
   },
   {
@@ -135,8 +163,18 @@ export const DEMO_REQUESTS: DemoRequest[] = [
     status: "Cancelled",
     filterBucket: "completed",
     documents: [
-      { id: "cert", name: "Academic Certificate", status: "submitted" },
-      { id: "mark", name: "Academic Marksheet", status: "submitted" },
+      {
+        id: "cert",
+        name: "Academic Certificate",
+        status: "submitted",
+        typeCode: "ACADEMIC_CERTIFICATE",
+      },
+      {
+        id: "mark",
+        name: "Academic Marksheet",
+        status: "submitted",
+        typeCode: "ACADEMIC_MARKSHEET",
+      },
     ],
   },
 ];

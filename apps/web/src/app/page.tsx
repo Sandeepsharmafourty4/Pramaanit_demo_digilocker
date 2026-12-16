@@ -28,16 +28,16 @@ export default function HomePage() {
           {/* <span className="hub-card-kicker">FLOW-07 inspired</span> */}
           <h2>My Requests &amp; document submission UX</h2>
           <p>
-            Request list, overview, upload, preview, submit confirmation,
-            cancelled and expired states (MOB-ST07–ST12).
+            Request overview, manual upload, Share from DigiLocker, preview,
+            mock submission, and the next requirement (MOB-ST08–ST11).
           </p>
         </Link>
         <Link href="/digilocker" className="hub-card hub-card-api">
           <span className="hub-card-kicker">Decentro POC (not Pramaanit copy)</span>
-          <h2>DigiLocker UIStreams &amp; Classic retrieval</h2>
+          <h2>DigiLocker Atomic UIStreams retrieval</h2>
           <p>
-            Consent, session initiate, open <code>data.url</code>, callback
-            return, document list and download against the live POC API.
+            Consent, UIStreams initiate, open <code>data.url</code>, callback
+            return, Aadhaar document list and PDF download against the POC API.
           </p>
         </Link>
       </div>

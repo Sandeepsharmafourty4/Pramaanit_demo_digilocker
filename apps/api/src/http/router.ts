@@ -13,8 +13,10 @@ import {
   type DigilockerRouteDeps,
 } from "./digilockerRoutes.js";
 import { createMockRoutes } from "./mockRoutes.js";
+import { createPramaanitRoutes } from "./pramaanitRoutes.js";
 import { createUistreamsRoutes } from "./uistreamsRoutes.js";
-import { readJsonBody } from "./readBody.js";
+import { readJsonBody, readRawBody } from "./readBody.js";
+import { STUDENT_DOCUMENT_MAX_BYTES } from "../services/pramaanit/documentRules.js";
 import { sendError, sendJson } from "./response.js";
 import type { HttpRequest, Route } from "./types.js";
 
@@ -61,6 +63,10 @@ function createRootRoutes(): Route[] {
               uistreamsCallback: "POST /api/digilocker/uistreams/callback",
               uistreamsStatus: "GET /api/digilocker/uistreams/status",
               uistreamsDownload: "POST /api/digilocker/uistreams/download",
+              pramaanitIntegration: "GET /api/pramaanit/integration",
+              pramaanitHandoff: "POST /api/pramaanit/handoff",
+              pramaanitHandoffBytes: "PUT /api/pramaanit/handoff/bytes",
+              pramaanitSubmit: "POST /api/pramaanit/submissions",
             },
           },
         });
@@ -107,6 +113,7 @@ export function createRequestHandler(
   const routes: Route[] = [
     ...createRootRoutes(),
     ...createMockRoutes(),
+    ...createPramaanitRoutes(),
     ...createDigilockerRoutes(digilockerDeps),
     ...createUistreamsRoutes({
       decentroClient: digilockerDeps.decentroClient,
@@ -162,7 +169,9 @@ export function createRequestHandler(
         return;
       }
 
-      if (method === "POST" || method === "PUT" || method === "PATCH") {
+      if (method === "PUT" && urlPath === "/api/pramaanit/handoff/bytes") {
+        req.body = await readRawBody(incoming, STUDENT_DOCUMENT_MAX_BYTES);
+      } else if (method === "POST" || method === "PUT" || method === "PATCH") {
         const maxBytes = isUistreamsVendorCallbackPath(urlPath)
           ? env.DIGILOCKER_UISTREAMS_CALLBACK_MAX_BYTES
           : undefined;

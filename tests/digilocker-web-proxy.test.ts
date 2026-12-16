@@ -5,6 +5,7 @@ import {
   buildDigilockerUpstreamRequest,
   readDigilockerProxyEnv,
 } from "../apps/web/src/lib/server/digilockerProxy.ts";
+import { resolveNextBuildApiOrigin } from "../apps/web/src/lib/server/hosted-origin-guard.ts";
 
 describe("DigiLocker Next.js server proxy", () => {
   it("injects server Bearer and ignores browser Authorization", () => {
@@ -172,6 +173,44 @@ describe("DigiLocker Next.js server proxy", () => {
     } as NodeJS.ProcessEnv);
     assert.equal(
       env.apiOrigin,
+      "https://pramaanit-demo-digilocker.onrender.com",
+    );
+  });
+
+  it("allows a localhost API origin for a local next build", () => {
+    assert.equal(
+      resolveNextBuildApiOrigin({
+        NODE_ENV: "production",
+        DIGILOCKER_API_ORIGIN: "http://127.0.0.1:3010",
+      } as NodeJS.ProcessEnv),
+      "http://127.0.0.1:3010",
+    );
+  });
+
+  it("still rejects a localhost API origin for a hosted production build", () => {
+    assert.throws(
+      () =>
+        resolveNextBuildApiOrigin({
+          NODE_ENV: "production",
+          RENDER: "true",
+          DIGILOCKER_API_ORIGIN: "http://127.0.0.1:3010",
+        } as NodeJS.ProcessEnv),
+      /must not point at localhost/,
+    );
+    assert.throws(
+      () =>
+        resolveNextBuildApiOrigin({
+          NODE_ENV: "production",
+          DIGILOCKER_HOSTED_PRODUCTION: "true",
+        } as NodeJS.ProcessEnv),
+      /DIGILOCKER_API_ORIGIN is required/,
+    );
+    assert.equal(
+      resolveNextBuildApiOrigin({
+        NODE_ENV: "production",
+        RENDER: "true",
+        DIGILOCKER_API_ORIGIN: "https://pramaanit-demo-digilocker.onrender.com",
+      } as NodeJS.ProcessEnv),
       "https://pramaanit-demo-digilocker.onrender.com",
     );
   });

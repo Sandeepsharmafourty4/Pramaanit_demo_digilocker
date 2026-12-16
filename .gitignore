@@ -45,3 +45,7 @@ temp/
 # Local documentation and build cache
 /docs/
 **/*.tsbuildinfo
+
+# Packaged handovers (may be large; never a substitute for source control)
+*.zip
+.handover-stage/

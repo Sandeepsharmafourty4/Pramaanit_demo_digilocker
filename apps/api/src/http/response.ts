@@ -25,16 +25,19 @@ export function sendBinaryFile(
     buffer: Buffer;
     mimeType: string;
     fileName: string;
+    /** inline keeps a PDF preview in the page. Default remains a download. */
+    disposition?: "attachment" | "inline";
   },
 ): void {
   const safeName = sanitizeDownloadFileName(input.fileName);
   const mimeType = input.mimeType.trim() || "application/octet-stream";
+  const disposition = input.disposition === "inline" ? "inline" : "attachment";
   res.statusCode = statusCode;
   res.setHeader("content-type", mimeType);
   res.setHeader("content-length", input.buffer.byteLength);
   res.setHeader(
     "content-disposition",
-    `attachment; filename="${safeName}"`,
+    `${disposition}; filename="${safeName}"`,
   );
   res.setHeader("cache-control", "no-store");
   res.setHeader("x-content-type-options", "nosniff");
@@ -68,6 +71,9 @@ function safeClientErrorDetails(details: unknown): Record<string, unknown> | und
     "server",
     "operation",
     "field",
+    "submissionId",
+    "status",
+    "match",
   ]) {
     const value = source[key];
     if (

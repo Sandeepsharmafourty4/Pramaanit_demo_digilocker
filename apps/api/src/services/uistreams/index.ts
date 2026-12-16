@@ -25,6 +25,13 @@ export {
   type UistreamsInitiateResult,
 } from "./initiate.js";
 export {
+  DECENTRO_UISTREAMS,
+  resolveRequirementUistream,
+  type DecentroUistreamId,
+  type RequirementUistreamInput,
+  type RequirementUistreamResolution,
+} from "./requirementUistream.js";
+export {
   classifyUistreamsCallbackResponseKey,
   isKnownUistreamsCallbackResponseKey,
   UISTREAMS_CALLBACK_RESPONSE_KEYS,

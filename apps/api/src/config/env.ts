@@ -7,6 +7,19 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const apiRoot = path.resolve(__dirname, "../..");
 const repoRoot = path.resolve(apiRoot, "../..");
 
+/**
+ * `npm test` must not inherit a developer machine's live Decentro flag or a
+ * real UIStreams ingress token. Node's test runner sets NODE_TEST_CONTEXT.
+ * These assignments happen before dotenv so a local .env cannot turn them back on.
+ * The .env files themselves are not modified. The ingress value is a dummy, not a credential.
+ */
+if (process.env.NODE_TEST_CONTEXT) {
+  process.env.DECENTRO_LIVE_CALLS_ENABLED = "false";
+  process.env.PRAMAANIT_DOCUMENT_API_ENABLED = "false";
+  process.env.DIGILOCKER_UISTREAMS_CALLBACK_INGRESS_TOKEN =
+    "test-only-uistreams-ingress-token";
+}
+
 dotenv.config({ path: path.join(apiRoot, ".env") });
 dotenv.config({ path: path.join(repoRoot, ".env") });
 
@@ -183,6 +196,33 @@ const envSchema = z.object({
       return trimmed.length > 0 ? trimmed : undefined;
     })
     .pipe(z.string().url().optional()),
+  /**
+   * Optional FLOW-07 student document API. Default off.
+   * The reference Pramaanit document service is local-test only — this flag
+   * does not enable production submission.
+   */
+  PRAMAANIT_DOCUMENT_API_ENABLED: z
+    .string()
+    .default("false")
+    .transform((value) => value.toLowerCase() === "true"),
+  PRAMAANIT_API_BASE_URL: z
+    .string()
+    .optional()
+    .transform((value) => {
+      if (value === undefined) return undefined;
+      const trimmed = value.trim().replace(/\/$/, "");
+      return trimmed.length > 0 ? trimmed : undefined;
+    })
+    .pipe(z.string().url().optional()),
+  /** Server-only student bearer. Never send this to the browser. */
+  PRAMAANIT_STUDENT_BEARER: z
+    .string()
+    .optional()
+    .transform((value) => {
+      if (value === undefined) return undefined;
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    }),
 });
 
 const parsed = envSchema.safeParse(process.env);

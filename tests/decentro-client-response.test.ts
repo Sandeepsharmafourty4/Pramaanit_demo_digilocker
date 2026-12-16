@@ -36,6 +36,46 @@ function assertSafeMeta(details: unknown): asserts details is DecentroSafeRespon
   assert.equal(serialized.includes("test-client-id"), false);
 }
 
+describe("DecentroClient outbound destination (safe diagnostics)", () => {
+  it("POSTs to the configured base host + path without exposing secrets in URL", async () => {
+    let hit: { host: string; pathname: string; method: string } | null = null;
+    const client = testClient(async (input, init) => {
+      const url = new URL(String(input));
+      hit = {
+        host: url.host,
+        pathname: url.pathname,
+        method: String(init?.method ?? "GET"),
+      };
+      assert.equal(url.search, "");
+      assert.equal(url.username, "");
+      assert.equal(url.password, "");
+      return new Response(
+        JSON.stringify({
+          decentroTxnId: "DEC_SAFE",
+          status: "SUCCESS",
+          responseCode: "S00000",
+          data: { ok: true },
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json; charset=utf-8" },
+        },
+      );
+    });
+
+    await client.request({
+      path: "/v2/kyc/workflows/uistream",
+      body: { reference_id: "ref-safe-dest" },
+      operation: "uistreams_initiate",
+    });
+
+    assert.ok(hit);
+    assert.equal(hit.host, "in.staging.decentro.tech");
+    assert.equal(hit.pathname, "/v2/kyc/workflows/uistream");
+    assert.equal(hit.method, "POST");
+  });
+});
+
 describe("DecentroClient safe non-JSON diagnostics", () => {
   it("captures safe metadata for non-JSON 4xx responses without body text", async () => {
     const html = "<html><body>gateway auth error</body></html>";

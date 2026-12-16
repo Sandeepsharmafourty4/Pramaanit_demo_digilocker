@@ -76,12 +76,17 @@ export class DecentroClient {
     const method = options.method ?? "POST";
     const operation = options.operation ?? "decentro_request";
     const url = new URL(options.path, this.ensureTrailingSlash(this.baseUrl));
+    /** Hostname only — never log query, auth headers, or full authorize URLs. */
+    const destinationHost = url.host;
+    const destinationPath = url.pathname;
 
     logger.info(
       {
         operation,
         method,
         path: options.path,
+        destinationHost,
+        destinationPath,
       },
       "decentro_request_start",
     );
@@ -100,6 +105,16 @@ export class DecentroClient {
         body: options.body === undefined ? undefined : JSON.stringify(options.body),
       });
     } catch (error) {
+      logger.warn(
+        {
+          operation,
+          method,
+          path: options.path,
+          destinationHost,
+          destinationPath,
+        },
+        "decentro_network_error",
+      );
       throw new AppError("Failed to reach Decentro API", {
         statusCode: 502,
         code: "decentro_network_error",
@@ -123,7 +138,10 @@ export class DecentroClient {
             operation,
             method,
             path: options.path,
+            destinationHost,
+            destinationPath,
             statusCode: upstreamStatus,
+            contentType,
             maxResponseBytes: this.maxResponseBytes,
           },
           "decentro_response_too_large_header",
@@ -144,7 +162,10 @@ export class DecentroClient {
           operation,
           method,
           path: options.path,
+          destinationHost,
+          destinationPath,
           statusCode: upstreamStatus,
+          contentType,
           maxResponseBytes: this.maxResponseBytes,
         },
         "decentro_response_too_large_body",
@@ -173,6 +194,8 @@ export class DecentroClient {
           operation,
           method,
           path: options.path,
+          destinationHost,
+          destinationPath,
           ...safeMeta,
         },
         "decentro_invalid_response",
@@ -197,6 +220,8 @@ export class DecentroClient {
           operation,
           method,
           path: options.path,
+          destinationHost,
+          destinationPath,
           ...errorDetails,
         },
         "decentro_request_failed",
@@ -222,7 +247,10 @@ export class DecentroClient {
         operation,
         method,
         path: options.path,
+        destinationHost,
+        destinationPath,
         statusCode: upstreamStatus,
+        contentType,
       },
       "decentro_request_success",
     );

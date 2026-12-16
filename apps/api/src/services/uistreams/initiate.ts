@@ -21,6 +21,10 @@ import {
   type UistreamsServiceOptions,
 } from "./serviceOptions.js";
 import {
+  resolveRequirementUistream,
+  type RequirementUistreamResolution,
+} from "./requirementUistream.js";
+import {
   saveUistreamsFlowSession,
   toPublicUistreamsSession,
   type UistreamsFlowSession,
@@ -34,7 +38,17 @@ export type UistreamsInitiateInput = {
   purpose?: string;
   callbackUrl?: string;
   redirectUrl?: string;
+  /**
+   * Explicit Decentro uistream. Ignored when requirement fields are present —
+   * the server maps the requirement instead of falling back to DIGILOCKER_AADHAAR.
+   */
   uistream?: string;
+  /** Student journey requirement id (e.g. marksheet-10, aadhaar). */
+  requirementId?: string;
+  /** Opaque requirement type code (e.g. 10TH_MARKSHEET, GOVERNMENT_ID). */
+  documentTypeCode?: string;
+  /** Human-readable requirement name from the student UI. */
+  requirementName?: string;
   additionalData?: unknown;
   skipSurvey?: boolean;
   disableMultipleTabs?: boolean;
@@ -53,6 +67,7 @@ export type UistreamsInitiateResult = UistreamsInitiateResponse & {
   flowExpiresAt: string;
   /** Normalized response_key for clients (snake or camel from upstream). */
   responseKeyNormalized?: string;
+  uistreamResolution: RequirementUistreamResolution;
 };
 
 function resolveRequiredUrl(
@@ -124,7 +139,10 @@ export class UistreamsInitiateService {
     private readonly options: UistreamsServiceOptions = {},
   ) {}
 
-  buildRequest(input: UistreamsInitiateInput): UistreamsInitiateRequest {
+  buildRequest(input: UistreamsInitiateInput): {
+    body: UistreamsInitiateRequest;
+    resolution: RequirementUistreamResolution;
+  } {
     requireExplicitConsent(input.consent);
 
     const referenceId =
@@ -134,7 +152,9 @@ export class UistreamsInitiateService {
       env.DIGILOCKER_UISTREAMS_PURPOSE || env.DEFAULT_CONSENT_PURPOSE,
       "purpose",
     );
-    // Frontend does not send callbackUrl — server builds it from env + ingress alignment.
+    // HTTP routes never pass body callbackUrl/redirectUrl — env is authoritative.
+    // Service-level overrides remain for unit tests / internal callers only.
+    // Precedence: explicit input override → env (UIStreams-specific → DIGILOCKER_REDIRECT_URL).
     const callbackUrl = alignUistreamsCallbackUrl(
       resolveRequiredUrl(
         input.callbackUrl,
@@ -147,53 +167,56 @@ export class UistreamsInitiateService {
       env.DIGILOCKER_UISTREAMS_REDIRECT_URL || env.DIGILOCKER_REDIRECT_URL,
       "redirect_url",
     );
-    const uistream = resolveRequiredString(
-      input.uistream,
-      env.DIGILOCKER_UISTREAMS_ID,
-      "uistream",
-    );
+    const resolution = resolveRequirementUistream({
+      requirementId: input.requirementId,
+      documentTypeCode: input.documentTypeCode,
+      requirementName: input.requirementName,
+      uistream: input.uistream,
+      envDefaultUistream: env.DIGILOCKER_UISTREAMS_ID,
+    });
 
-    const body: Record<string, unknown> = {
+    const raw: Record<string, unknown> = {
       reference_id: referenceId,
       consent: true,
       purpose,
       callback_url: callbackUrl,
       redirect_url: redirectUrl,
-      uistream,
+      uistream: resolution.uistream,
       /** Official default is true when omitted. */
       skip_survey: input.skipSurvey ?? true,
     };
 
     if (input.additionalData !== undefined) {
-      body.additional_data = input.additionalData;
+      raw.additional_data = input.additionalData;
     }
     if (input.disableMultipleTabs !== undefined) {
-      body.disable_multiple_tabs = input.disableMultipleTabs;
+      raw.disable_multiple_tabs = input.disableMultipleTabs;
     }
     if (input.language !== undefined) {
-      body.language = input.language;
+      raw.language = input.language;
     }
     if (input.forceAadhaar !== undefined) {
-      body.force_aadhaar = input.forceAadhaar;
+      raw.force_aadhaar = input.forceAadhaar;
     }
     if (input.forceMobile !== undefined) {
-      body.force_mobile = input.forceMobile;
+      raw.force_mobile = input.forceMobile;
     }
     if (input.clearCookies !== undefined) {
-      body.clear_cookies = input.clearCookies;
+      raw.clear_cookies = input.clearCookies;
     }
     if (input.enableNameMatch !== undefined) {
-      body.enable_name_match = input.enableNameMatch;
+      raw.enable_name_match = input.enableNameMatch;
     }
     if (input.nameMatchCutoff !== undefined) {
-      body.name_match_cutoff = input.nameMatchCutoff;
+      raw.name_match_cutoff = input.nameMatchCutoff;
     }
 
-    return parseUistreamsRequest(
+    const body = parseUistreamsRequest(
       uistreamsInitiateRequestSchema,
-      body,
+      raw,
       "uistreams_initiate",
     );
+    return { body, resolution };
   }
 
   async initiate(
@@ -203,7 +226,7 @@ export class UistreamsInitiateService {
       assertUistreamsEnabled("uistreams_initiate");
     }
 
-    const body = this.buildRequest(input);
+    const { body, resolution } = this.buildRequest(input);
 
     const callbackParts = safeUrlParts(body.callback_url);
     const relayOrigin = env.DIGILOCKER_UISTREAMS_CALLBACK_RELAY_ORIGIN?.trim();
@@ -232,6 +255,8 @@ export class UistreamsInitiateService {
         purposeLength: body.purpose.length,
         purposeExceeds20: body.purpose.length > 20,
         uistream: body.uistream,
+        uistreamSource: resolution.source,
+        hasRequirementContext: resolution.source === "requirement_mapping",
         consent: body.consent === true,
         skipSurvey: body.skip_survey ?? null,
         callback: callbackParts,
@@ -285,6 +310,10 @@ export class UistreamsInitiateService {
       referenceId: body.reference_id,
       uistream: body.uistream,
       url: parsed.data.url,
+      requirementId: resolution.requirementId,
+      documentTypeCode: resolution.documentTypeCode,
+      requirementName: resolution.requirementName,
+      uistreamSource: resolution.source,
     });
 
     logger.info(
@@ -293,6 +322,8 @@ export class UistreamsInitiateService {
         pocSessionId: flowSession.pocSessionId,
         flowStatus: flowSession.status,
         expiresAt: flowSession.expiresAt,
+        uistream: flowSession.uistream,
+        uistreamSource: flowSession.uistreamSource,
         publicFlow: toPublicUistreamsSession(flowSession),
       },
       "uistreams_initiate_flow_stored",
@@ -305,6 +336,7 @@ export class UistreamsInitiateService {
       ownershipToken: flowSession.ownershipToken,
       flowExpiresAt: flowSession.expiresAt,
       responseKeyNormalized: parsed.response_key ?? parsed.responseKey,
+      uistreamResolution: resolution,
     };
   }
 }

@@ -324,7 +324,11 @@ export async function downloadDigilockerDocument(input: {
 export async function initiateUistreamsSession(input: {
   consent: boolean;
   purpose: string;
+  /** Explicit Decentro uistream — ignored when requirement fields are sent. */
   uistream?: string;
+  requirementId?: string;
+  documentTypeCode?: string;
+  requirementName?: string;
 }) {
   if (input.consent !== true) {
     const error = new Error("Explicit user consent is required") as ApiError;
@@ -340,6 +344,9 @@ export async function initiateUistreamsSession(input: {
       consent: true,
       purpose: input.purpose,
       uistream: input.uistream,
+      requirementId: input.requirementId,
+      documentTypeCode: input.documentTypeCode,
+      requirementName: input.requirementName,
     }),
   });
   return parseJson(response) as Promise<{
@@ -354,6 +361,11 @@ export async function initiateUistreamsSession(input: {
       flowExpiresAt?: string;
       response_key?: string;
       responseKey?: string;
+      uistream?: string;
+      uistreamSource?: string;
+      requirementId?: string | null;
+      documentTypeCode?: string | null;
+      requirementName?: string | null;
     };
   }>;
 }
@@ -475,7 +487,7 @@ export async function downloadUistreamsDocument(input: {
   const blob = await response.blob();
   const fileName = fileNameFromContentDisposition(
     response.headers.get("content-disposition"),
-    "Aadhaar.pdf",
+    "document.pdf",
   );
   return {
     success: true,

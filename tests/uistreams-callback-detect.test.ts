@@ -56,11 +56,11 @@ describe("UIStreams callback mode detection", () => {
     );
   });
 
-  it("does not treat Classic DigiLocker returns as UIStreams", () => {
+  it("does not treat non-UIStreams returns as UIStreams", () => {
     assert.equal(
       isUistreamsCallbackReturn({
-        modeStorage: "digilocker",
-        restoredApiMode: "digilocker",
+        modeStorage: "mock",
+        restoredApiMode: "mock",
         search: "?status=SUCCESS&code=opaque",
       }),
       false,
@@ -68,16 +68,16 @@ describe("UIStreams callback mode detection", () => {
     assert.equal(
       isUistreamsCallbackReturn({
         modeStorage: null,
-        restoredApiMode: "digilocker",
+        restoredApiMode: null,
         search: "?response_key=success_initiate_session",
       }),
       false,
     );
   });
 
-  it("UIStreams detection implies Classic callback intake must not run", () => {
+  it("UIStreams detection implies status poll path (not Classic intake)", () => {
     // Contract for DigiLockerApp.handleCallbackBoot: when this is true, FE must
-    // call loadUistreamsStatus only — never fetchDigilockerCallbackIntake.
+    // call loadUistreamsStatus only.
     const cases = [
       { modeStorage: "uistreams" as string | null, restoredApiMode: null, search: "" },
       {

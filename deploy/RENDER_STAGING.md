@@ -70,7 +70,7 @@ Confirm in dashboard (do not assume values match local `.env`):
 | `DIGILOCKER_API_ORIGIN` | `https://pramaanit-demo-digilocker.onrender.com` |
 | `POC_API_ACCESS_TOKEN` | **Identical** to backend |
 
-After any change to these keys: **rebuild/redeploy** the frontend (`DIGILOCKER_API_ORIGIN` is used at build for mock rewrites and at runtime by the DigiLocker proxy).
+After any change to these keys: **rebuild/redeploy** the frontend (`DIGILOCKER_API_ORIGIN` is used at build for mock rewrites and at runtime by the DigiLocker proxy). Render sets `RENDER=true`, so a hosted build still fails if that origin is missing or is localhost.
 
 Do **not** set `NEXT_PUBLIC_POC_API_ACCESS_TOKEN` or Decentro secrets on the frontend.
 

@@ -8,22 +8,15 @@ import {
   type ReactNode,
 } from "react";
 import {
-  downloadDigilockerDocument,
   downloadUistreamsDocument,
-  saveBlobToDisk,
-  exchangeDigilockerAccessToken,
-  fetchDigilockerCallbackIntake,
   fetchDigilockerHealth,
-  fetchDigilockerIssuedDocuments,
   fetchMockDownload,
   fetchMockIssuedDocuments,
   fetchMockSession,
   fetchUistreamsStatus,
-  initiateDigilockerSession,
   initiateUistreamsSession,
 } from "@/lib/api-client";
 import {
-  normalizeDigilockerDocuments,
   normalizeMockDocuments,
   normalizeUistreamsDocuments,
 } from "@/lib/documents";
@@ -35,6 +28,16 @@ import type {
   UiDocument,
 } from "@/lib/types";
 import { isUistreamsCallbackReturn } from "@/lib/uistreamsCallbackMode";
+import {
+  createDocumentHandoff,
+  putDocumentBytes,
+} from "@/lib/pramaanit-client";
+import {
+  readJourney,
+  resolveJourneyForIssuedFile,
+  saveJourney,
+  type StudentJourneyContext,
+} from "@/lib/student-journey";
 
 const MODE_STORAGE_KEY = "digilocker_poc_api_mode";
 const FLOW_STORAGE_KEY = "digilocker_poc_flow";
@@ -90,8 +93,15 @@ function isUistreamsMode(mode: ApiMode): boolean {
   return mode === "uistreams";
 }
 
-function isClassicDigilockerMode(mode: ApiMode): boolean {
-  return mode === "digilocker";
+function coerceApiMode(value: unknown): ApiMode | null {
+  if (value === "mock" || value === "uistreams") {
+    return value;
+  }
+  // Legacy Classic mode in sessionStorage → Atomic UIStreams journey.
+  if (value === "digilocker") {
+    return "uistreams";
+  }
+  return null;
 }
 
 function isUistreamsTerminalStatus(status: string): boolean {
@@ -112,6 +122,10 @@ function selectedDocument(
   return documents.find((doc) => doc.id === selectedId) || null;
 }
 
+function previewPath(active: StudentJourneyContext, handoffId: string): string {
+  return `/student/requests/${encodeURIComponent(active.requestId)}/preview/${encodeURIComponent(active.requirementId)}?handoff=${encodeURIComponent(handoffId)}&source=digilocker`;
+}
+
 export function DigiLockerApp({
   initialPath = "/",
   initialSearch = "",
@@ -123,6 +137,9 @@ export function DigiLockerApp({
   );
   const uistreamsPollStartedAt = useRef(0);
   const booted = useRef(false);
+  const [journey, setJourney] = useState<StudentJourneyContext | null>(null);
+  const journeyRef = useRef<StudentJourneyContext | null>(null);
+  journeyRef.current = journey;
 
   function stopUistreamsStatusPoll() {
     if (uistreamsPollTimer.current) {
@@ -233,47 +250,11 @@ export function DigiLockerApp({
       return;
     }
 
-    if (!current.consentGranted) {
-      showError(
-        "Explicit user consent is required before continuing.",
-        "consent",
-        "consent_required",
-      );
-      return;
-    }
-    if (
-      !current.initialDecentroTransactionId ||
-      !current.referenceId ||
-      !current.pocSessionId ||
-      !current.ownershipToken
-    ) {
-      showError(
-        "Missing DigiLocker session identifiers. Initiate a session first.",
-        "consent",
-        "validation_error",
-      );
-      return;
-    }
-
-    try {
-      const result = await fetchDigilockerIssuedDocuments({
-        consent: true,
-        consentPurpose: current.consentPurpose,
-        referenceId: current.referenceId,
-        initialDecentroTransactionId: current.initialDecentroTransactionId,
-        ownership: {
-          pocSessionId: current.pocSessionId,
-          ownershipToken: current.ownershipToken,
-        },
-      });
-      setState((prev) => ({
-        ...prev,
-        documents: normalizeDigilockerDocuments(result.data.documents),
-        screen: "list",
-      }));
-    } catch (error) {
-      handleApiError(error, "consent");
-    }
+    // Non-mock document listing uses UIStreams status (not Classic issued-files).
+    await loadUistreamsStatus({
+      pocSessionId: current.pocSessionId,
+      ownershipToken: current.ownershipToken,
+    });
   }
 
   async function startAuthorization() {
@@ -324,59 +305,38 @@ export function DigiLockerApp({
         return;
       }
 
-      if (isUistreamsMode(state.apiMode)) {
-        const result = await initiateUistreamsSession({
-          consent: true,
-          purpose,
-        });
-        const next: FlowState = {
-          ...state,
-          referenceId: result.data.referenceId || null,
-          initialDecentroTransactionId:
-            result.data.initialDecentroTransactionId ||
-            result.data.decentroTxnId ||
-            null,
-          pocSessionId: result.data.pocSessionId || null,
-          ownershipToken: result.data.ownershipToken || null,
-          authorizationUrl: result.data.url || null,
-          consentPurpose: purpose,
-          accessPath: null,
-          accessTokenExchanged: false,
-          digilockerCodeExtracted: false,
-          screen: "redirect-pending",
-          loading: false,
-        };
-        persistFlow(next);
-        setState(next);
-        return;
-      }
-
-      const referenceId = crypto.randomUUID();
-      const result = await initiateDigilockerSession({
+      const activeJourney = journeyRef.current ?? readJourney();
+      const result = await initiateUistreamsSession({
         consent: true,
-        consentPurpose: purpose,
-        referenceId,
-        abstractAccessToken: state.abstractAccessToken,
+        purpose,
+        ...(activeJourney
+          ? {
+              requirementId: activeJourney.requirementId,
+              documentTypeCode: activeJourney.documentTypeCode,
+              requirementName: activeJourney.documentName,
+            }
+          : {}),
       });
-
       const next: FlowState = {
         ...state,
-        referenceId,
+        apiMode: "uistreams",
+        referenceId: result.data.referenceId || null,
         initialDecentroTransactionId:
           result.data.initialDecentroTransactionId ||
           result.data.decentroTxnId ||
           null,
         pocSessionId: result.data.pocSessionId || null,
         ownershipToken: result.data.ownershipToken || null,
-        authorizationUrl: result.data.authorizationUrl || null,
+        authorizationUrl: result.data.url || null,
         consentPurpose: purpose,
-        accessPath: state.abstractAccessToken ? "abstract" : "explicit_token",
+        accessPath: null,
         accessTokenExchanged: false,
         digilockerCodeExtracted: false,
         screen: "redirect-pending",
         loading: false,
       };
       persistFlow(next);
+      persistMode("uistreams");
       setState(next);
     } catch (error) {
       handleApiError(error, "consent");
@@ -502,27 +462,13 @@ export function DigiLockerApp({
       );
       return;
     }
-    if (
-      isClassicDigilockerMode(state.apiMode) &&
-      !(doc.fileUrn || doc.uri)
-    ) {
-      showError(
-        "Selected document has no URI/file_urn and cannot be downloaded.",
-        "detail",
-        "validation_error",
-      );
-      return;
-    }
-
     setState((prev) => ({
       ...prev,
       screen: "download",
       downloadProgress: 8,
       downloadLabel: isMockMode(state.apiMode)
         ? `Preparing MOCK download for “${doc.name}”…`
-        : isUistreamsMode(state.apiMode)
-          ? `Preparing Aadhaar PDF download for “${doc.name}”…`
-          : `Requesting DigiLocker download for “${doc.name}”…`,
+        : `Preparing Aadhaar PDF download for “${doc.name}”…`,
     }));
 
     if (downloadTimer.current) clearInterval(downloadTimer.current);
@@ -547,23 +493,10 @@ export function DigiLockerApp({
 
     const request = isMockMode(state.apiMode)
       ? fetchMockDownload(state.sessionId || "", doc.id)
-      : isUistreamsMode(state.apiMode)
-        ? downloadUistreamsDocument({
-            consent: true,
-            documentId: doc.id,
-            kind: "pdf",
-            ownership: {
-              pocSessionId: state.pocSessionId || "",
-              ownershipToken: state.ownershipToken || "",
-            },
-          })
-        : downloadDigilockerDocument({
+      : downloadUistreamsDocument({
           consent: true,
-          consentPurpose: state.consentPurpose,
-          referenceId: state.referenceId || "",
-          initialDecentroTransactionId:
-            state.initialDecentroTransactionId || "",
-          fileUrn: doc.fileUrn || doc.uri || "",
+          documentId: doc.id,
+          kind: "pdf",
           ownership: {
             pocSessionId: state.pocSessionId || "",
             ownershipToken: state.ownershipToken || "",
@@ -574,40 +507,61 @@ export function DigiLockerApp({
       .then((result) => {
         if (downloadTimer.current) clearInterval(downloadTimer.current);
         const file = result.data;
-        if ("sizeBytes" in file) {
-          setState((prev) => ({
-            ...prev,
-            downloadProgress: 100,
-            successMessage:
-              "Mock document package prepared. Live Decentro download is not claimed.",
-            successMetaHtml: `<strong>MOCK download result</strong><br />File: ${escapeHtml(String(file.fileName))}<br />MIME: ${escapeHtml(String(file.mimeType))}<br />Bytes (mock): ${escapeHtml(String(file.sizeBytes))}<br />Note: ${escapeHtml(String(file.note))}`,
-          }));
-        } else if ("blob" in file && file.blob instanceof Blob) {
-          const name = String(file.fileName || "Aadhaar.pdf");
-          saveBlobToDisk(file.blob, name);
-          setState((prev) => ({
-            ...prev,
-            downloadProgress: 100,
-            successMessage:
-              "Aadhaar PDF saved to your computer from the in-memory UIStreams session (no Decentro re-fetch).",
-            successMetaHtml: `<strong>Download complete</strong><br />File: ${escapeHtml(name)}<br />MIME: ${escapeHtml(String(file.mimeType || "application/pdf"))}<br />Bytes: ${escapeHtml(String(file.byteLength ?? file.blob.size))}`,
-          }));
-        } else {
-          const label =
-            "fileName" in file && file.fileName
-              ? String(file.fileName)
-              : "fileUrn" in file && file.fileUrn
-                ? String(file.fileUrn)
-                : "";
-          setState((prev) => ({
-            ...prev,
-            downloadProgress: 100,
-            successMessage:
-              "Download confirmed at the POC API layer. Classic DigiLocker file bytes remain server-side metadata-only in this POC path.",
-            successMetaHtml: `<strong>Download metadata</strong><br />File: ${escapeHtml(label)}<br />Decoded byte length: ${escapeHtml(String(file.byteLength ?? ""))}<br />Note: ${escapeHtml(String("note" in file ? file.note || "" : ""))}`,
-          }));
+        const activeJourney = resolveJourneyForIssuedFile(journeyRef.current ?? readJourney(), {
+          name: doc.name,
+          doctype: doc.doctype,
+        });
+        if (!activeJourney) {
+          showError(
+            `“${doc.name}” does not match an open document requirement. It was not attached.`,
+            "detail",
+            "document_requirement_mismatch",
+          );
+          return;
         }
-        window.setTimeout(() => showScreen("success"), 350);
+        saveJourney(activeJourney);
+        setJourney(activeJourney);
+        void (async () => {
+          try {
+            if ("blob" in file && file.blob instanceof Blob && file.blob.size > 0) {
+              const mime = String(file.mimeType || "application/pdf");
+              const created = await createDocumentHandoff({
+                source: "digilocker",
+                requestId: activeJourney.requestId,
+                requirementId: activeJourney.requirementId,
+                documentTypeCode: activeJourney.documentTypeCode,
+                requirementName: activeJourney.documentName,
+                issuedName: doc.name,
+                issuedDoctype: doc.doctype,
+                fileName: String(file.fileName || doc.name),
+                mimeType: mime,
+              });
+              await putDocumentBytes(created.handoffId, file.blob, mime);
+              window.location.assign(previewPath(activeJourney, created.handoffId));
+              return;
+            }
+            if ("sizeBytes" in file && isMockMode(state.apiMode)) {
+              const created = await createDocumentHandoff({
+                source: "mock",
+                requestId: activeJourney.requestId,
+                requirementId: activeJourney.requirementId,
+                documentTypeCode: activeJourney.documentTypeCode,
+                requirementName: activeJourney.documentName,
+                fileName: String(file.fileName || `${doc.name}.pdf`),
+                mimeType: String(file.mimeType || "application/pdf"),
+                documentId: doc.id,
+              });
+              window.location.assign(previewPath(activeJourney, created.handoffId));
+              return;
+            }
+            showError(
+              "No document bytes were returned, so nothing was attached.",
+              "detail",
+            );
+          } catch (error) {
+            handleApiError(error, "detail");
+          }
+        })();
       })
       .catch((error) => {
         if (downloadTimer.current) clearInterval(downloadTimer.current);
@@ -631,143 +585,28 @@ export function DigiLockerApp({
       search,
     });
 
-    if (useUistreams) {
-      // Heal mode key when FLOW/query identified UIStreams but MODE_STORAGE was missing.
-      persistMode("uistreams");
-      setState((prev) => ({
-        ...prev,
-        apiMode: "uistreams",
-        screen: "callback",
-        callbackNote:
-          "UIStreams browser return. Polling owned status for Decentro callback results (documents arrive via server webhook).",
-        callbackKeys: ["Loading UIStreams status…"],
-      }));
-      const flowStatus = await loadUistreamsStatus(ownership);
-      if (flowStatus && !isUistreamsTerminalStatus(flowStatus)) {
-        startUistreamsStatusPoll(ownership);
-      }
+    // Primary DigiLocker journey is UIStreams. Non-UIStreams returns are not Classic intake.
+    if (!useUistreams) {
+      showError(
+        "This DigiLocker return was not recognized as Atomic UIStreams. Start again from Atomic UIStreams mode.",
+        "welcome",
+        "unsupported_callback_mode",
+      );
       return;
     }
 
+    persistMode("uistreams");
     setState((prev) => ({
       ...prev,
+      apiMode: "uistreams",
       screen: "callback",
       callbackNote:
-        "Secure intake only. Query parameter names are forwarded to the API; values are not displayed or used to invent digilocker_code.",
-      callbackKeys: ["Loading callback intake…"],
+        "UIStreams browser return. Polling owned status for Decentro callback results (documents arrive via server webhook).",
+      callbackKeys: ["Loading UIStreams status…"],
     }));
-
-    const pocSessionId = ownership?.pocSessionId;
-    const ownershipToken = ownership?.ownershipToken;
-    if (!pocSessionId || !ownershipToken) {
-      showError(
-        "Missing DigiLocker flow ownership for callback. Initiate a session in this browser before returning from DigiLocker.",
-        "welcome",
-        "session_not_found",
-      );
-      return;
-    }
-
-    try {
-      const intake = await fetchDigilockerCallbackIntake(search, {
-        pocSessionId,
-        ownershipToken,
-      });
-      const keys = intake.data?.queryKeys || [];
-      const accessPath = intake.data?.flow?.accessPath || null;
-      const digilockerCodeExtracted = Boolean(
-        intake.data?.digilockerCodeExtracted,
-      );
-      const callbackCodeMappingConfigured = Boolean(
-        intake.data?.callbackCodeMappingConfigured,
-      );
-      setState((prev) => ({
-        ...prev,
-        accessPath,
-        digilockerCodeExtracted,
-        callbackCodeMappingConfigured,
-        accessTokenExchanged: Boolean(
-          intake.data?.flow?.accessTokenExchanged,
-        ),
-        callbackKeys: keys.length === 0 ? ["No query keys reported"] : keys,
-        callbackNote: [
-          intake.data?.note || "",
-          intake.data?.nextStep || "",
-          accessPath === "abstract"
-            ? "Abstract path staging claim: UNKNOWN until Decentro confirms."
-            : digilockerCodeExtracted
-              ? "Explicit path: server sealed digilocker_code; exchange access-token before documents (code never shown here)."
-              : "Explicit path: access-token exchange required; callback mapping unset or code key missing — do not invent digilocker_code.",
-          `Live Decentro calls enabled: ${Boolean(intake.data?.liveDecentroCallsEnabled)}`,
-        ]
-          .filter(Boolean)
-          .join(" "),
-      }));
-    } catch (error) {
-      handleApiError(error, "welcome");
-    }
-  }
-
-  async function exchangeAccessTokenThenContinue() {
-    if (!state.consentGranted) {
-      showError(
-        "Explicit user consent is required before continuing.",
-        "callback",
-        "consent_required",
-      );
-      return;
-    }
-    if (
-      !state.pocSessionId ||
-      !state.ownershipToken ||
-      !state.referenceId ||
-      !state.initialDecentroTransactionId
-    ) {
-      showError(
-        "Missing DigiLocker session ownership or transaction ids for access-token exchange.",
-        "consent",
-        "validation_error",
-      );
-      return;
-    }
-    if (!state.digilockerCodeExtracted) {
-      showError(
-        "No server-sealed digilocker_code is available. Configure DIGILOCKER_CALLBACK_CODE_QUERY_PARAM only after EXT-3/EXT-4; codes are never invented or typed in the browser.",
-        "callback",
-        "digilocker_code_unavailable",
-      );
-      return;
-    }
-
-    setState((prev) => ({ ...prev, loading: true }));
-    try {
-      const result = await exchangeDigilockerAccessToken({
-        consent: true,
-        consentPurpose: state.consentPurpose,
-        referenceId: state.referenceId,
-        initialDecentroTransactionId: state.initialDecentroTransactionId,
-        ownership: {
-          pocSessionId: state.pocSessionId,
-          ownershipToken: state.ownershipToken,
-        },
-      });
-      setState((prev) => ({
-        ...prev,
-        accessTokenExchanged: Boolean(
-          result.data?.flow?.accessTokenExchanged ?? true,
-        ),
-        digilockerCodeExtracted: false,
-        loading: false,
-        callbackNote: [
-          result.data?.note || "Access-token envelope received (data fields UNKNOWN).",
-          "Continue to issued documents after successful exchange.",
-        ].join(" "),
-      }));
-      await loadIssuedDocuments();
-    } catch (error) {
-      handleApiError(error, "callback");
-    } finally {
-      setState((prev) => ({ ...prev, loading: false }));
+    const flowStatus = await loadUistreamsStatus(ownership);
+    if (flowStatus && !isUistreamsTerminalStatus(flowStatus)) {
+      startUistreamsStatusPoll(ownership);
     }
   }
 
@@ -777,24 +616,18 @@ export function DigiLockerApp({
 
     const savedMode = sessionStorage.getItem(MODE_STORAGE_KEY);
     let restored: Partial<FlowState> = {};
-    if (
-      savedMode === "mock" ||
-      savedMode === "digilocker" ||
-      savedMode === "uistreams"
-    ) {
-      restored.apiMode = savedMode;
+    const coercedSavedMode = coerceApiMode(savedMode);
+    if (coercedSavedMode) {
+      restored.apiMode = coercedSavedMode;
     }
 
     try {
       const raw = sessionStorage.getItem(FLOW_STORAGE_KEY);
       if (raw) {
         const saved = JSON.parse(raw) as Partial<FlowState>;
-        if (
-          saved.apiMode === "mock" ||
-          saved.apiMode === "digilocker" ||
-          saved.apiMode === "uistreams"
-        ) {
-          restored.apiMode = saved.apiMode;
+        const coercedFlowMode = coerceApiMode(saved.apiMode);
+        if (coercedFlowMode) {
+          restored.apiMode = coercedFlowMode;
         }
         restored.referenceId = saved.referenceId || null;
         restored.initialDecentroTransactionId =
@@ -815,6 +648,19 @@ export function DigiLockerApp({
 
     const merged: FlowState = { ...initialState, ...restored };
     setState(merged);
+
+    const search = initialSearch || window.location.search;
+    const params = new URLSearchParams(
+      search.startsWith("?") ? search.slice(1) : search,
+    );
+    const pathNow = initialPath.replace(/\/$/, "") || "/";
+    if (
+      params.get("journey") === "1" ||
+      pathNow === "/digilocker" ||
+      pathNow === "/digilocker/callback"
+    ) {
+      setJourney(readJourney());
+    }
 
     void (async () => {
       await refreshDigilockerHealth();
@@ -844,6 +690,13 @@ export function DigiLockerApp({
   const uistreams = isUistreamsMode(state.apiMode);
   const selected = selectedDocument(state.documents, state.selectedId);
   const hasDocs = state.documents.length > 0;
+  const selectedTarget = selected
+    ? resolveJourneyForIssuedFile(journey, {
+        name: selected.name,
+        doctype: selected.doctype,
+      })
+    : null;
+  const journeyBlocked = Boolean(selected && !selectedTarget);
 
   return (
     <div className="app-shell">
@@ -854,15 +707,13 @@ export function DigiLockerApp({
         </div>
         <span
           className={`badge${mock ? "" : " badge-gated"}`}
-          title="Mock is default. DigiLocker API mode is wired; live Decentro stays gated."
+          title="Mock for local UI demo. Atomic UIStreams is the DigiLocker retrieval journey."
         >
           {mock
             ? "Mock data"
-            : uistreams
-              ? "UIStreams · flag gated"
-              : state.liveApiCallsEnabled
-                ? "DigiLocker API"
-                : "DigiLocker API · live gated"}
+            : state.liveApiCallsEnabled
+              ? "UIStreams · live"
+              : "UIStreams · live gated"}
         </span>
       </header>
 
@@ -873,6 +724,13 @@ export function DigiLockerApp({
               DL
             </div>
             <h1 className="screen-title">Connect DigiLocker</h1>
+            {journey ? (
+              <p className="mock-banner">
+                Sharing <strong>{journey.documentName}</strong> into the open
+                application request. For a local demo without Decentro, choose
+                Mock. A matching file returns to document preview.
+              </p>
+            ) : null}
             <p className="screen-lead">
               Retrieve issued documents from DigiLocker for this admissions
               verification demo. This is a standalone retrieval journey — not
@@ -881,38 +739,6 @@ export function DigiLockerApp({
 
             <fieldset className="mode-toggle">
               <legend>API mode</legend>
-              <label className="mode-option">
-                <input
-                  type="radio"
-                  name="api-mode"
-                  value="mock"
-                  checked={mock}
-                  onChange={() => {
-                    setState((prev) => ({ ...prev, apiMode: "mock" }));
-                    persistMode("mock");
-                  }}
-                />
-                <span>
-                  <strong>Mock</strong>
-                  Local UI demo via <code>/api/mock</code>
-                </span>
-              </label>
-              <label className="mode-option">
-                <input
-                  type="radio"
-                  name="api-mode"
-                  value="digilocker"
-                  checked={isClassicDigilockerMode(state.apiMode)}
-                  onChange={() => {
-                    setState((prev) => ({ ...prev, apiMode: "digilocker" }));
-                    persistMode("digilocker");
-                  }}
-                />
-                <span>
-                  <strong>Classic DigiLocker</strong>
-                  Wired to <code>/api/digilocker</code> (live Decentro gated)
-                </span>
-              </label>
               <label className="mode-option">
                 <input
                   type="radio"
@@ -926,17 +752,34 @@ export function DigiLockerApp({
                 />
                 <span>
                   <strong>Atomic UIStreams</strong>
-                  Direct DigiLocker via <code>/api/digilocker/uistreams</code>{" "}
-                  (<code>DECENTRO_UISTREAMS_ENABLED</code> flag gated)
+                  DigiLocker Aadhaar retrieval via{" "}
+                  <code>/api/digilocker/uistreams</code> (requires live +
+                  UIStreams flags)
+                </span>
+              </label>
+              <label className="mode-option">
+                <input
+                  type="radio"
+                  name="api-mode"
+                  value="mock"
+                  checked={mock}
+                  onChange={() => {
+                    setState((prev) => ({ ...prev, apiMode: "mock" }));
+                    persistMode("mock");
+                  }}
+                />
+                <span>
+                  <strong>Mock</strong>
+                  Local UI demo via <code>/api/mock</code> (no Decentro)
                 </span>
               </label>
             </fieldset>
 
             <div className="note">
               <strong>Integration claim:</strong>{" "}
-              <code>{state.integrationClaim}</code>. DigiLocker API mode calls
-              POC backend routes; Decentro live HTTP remains disabled until
-              staging succeeds.
+              <code>{state.integrationClaim}</code>. Atomic UIStreams is the
+              DigiLocker journey. Decentro live HTTP stays gated until flags are
+              enabled for staging.
             </div>
             <ul className="checklist">
               <li>Start DigiLocker authorization</li>
@@ -972,23 +815,15 @@ export function DigiLockerApp({
             <p className="screen-lead">
               {mock ? (
                 <>
-                  In production, DigiLocker authorization opens via Decentro{" "}
-                  <code>authorizationUrl</code>. Mock mode simulates a session
-                  without Decentro.
-                </>
-              ) : uistreams ? (
-                <>
-                  UIStreams mode calls{" "}
-                  <code>POST /api/digilocker/uistreams/session</code>, opens{" "}
-                  <code>data.url</code>, and receives documents on the server
-                  webhook. Feature flag defaults off.
+                  Mock mode simulates a session without Decentro. Use Atomic
+                  UIStreams for real DigiLocker Aadhaar retrieval.
                 </>
               ) : (
                 <>
-                  Classic DigiLocker mode calls{" "}
-                  <code>POST /api/digilocker/session</code>. Live Decentro
-                  remains disabled until sandbox testing succeeds — expect a
-                  gated response while live calls are off.
+                  Atomic UIStreams calls{" "}
+                  <code>POST /api/digilocker/uistreams/session</code>, opens{" "}
+                  <code>data.url</code> (Meri Pehchaan), and receives documents
+                  on the server webhook (<code>callback_url</code>).
                 </>
               )}
             </p>
@@ -1024,26 +859,6 @@ export function DigiLockerApp({
                 consent-based API request.
               </p>
             </label>
-            {isClassicDigilockerMode(state.apiMode) ? (
-              <label className="consent">
-                <input
-                  type="checkbox"
-                  checked={state.abstractAccessToken}
-                  onChange={(event) =>
-                    setState((prev) => ({
-                      ...prev,
-                      abstractAccessToken: event.target.checked,
-                    }))
-                  }
-                />
-                <p>
-                  Use abstract access-token path (default). Uncheck for the
-                  explicit-token path that requires{" "}
-                  <code>POST /api/digilocker/access-token</code> after callback
-                  when a verified mapping is configured.
-                </p>
-              </label>
-            ) : null}
             <div className="actions">
               <button
                 type="button"
@@ -1053,9 +868,7 @@ export function DigiLockerApp({
               >
                 {mock
                   ? "Authorize with DigiLocker (mock)"
-                  : uistreams
-                    ? "Initiate UIStreams session"
-                    : "Initiate DigiLocker session"}
+                  : "Initiate UIStreams session"}
               </button>
               <button
                 type="button"
@@ -1074,8 +887,9 @@ export function DigiLockerApp({
               <div className="state-icon">…</div>
               <h2 className="screen-title">Connecting to DigiLocker</h2>
               <p className="screen-lead">
-                Creating a session via the selected API mode. DigiLocker API
-                mode will call <code>POST /api/digilocker/session</code>.
+                {mock
+                  ? "Creating a mock session via /api/mock."
+                  : "Creating an Atomic UIStreams session via POST /api/digilocker/uistreams/session."}
               </p>
             </div>
           </div>
@@ -1095,13 +909,13 @@ export function DigiLockerApp({
               <h2>Authorization redirect</h2>
             </div>
             <p className="screen-lead">
-              Session initiate returned an <code>authorizationUrl</code>. Open
-              it to continue DigiLocker authorization. After DigiLocker
-              redirects back, this app lands on{" "}
-              <code>/digilocker/callback</code>.
+              Session initiate returned Decentro <code>data.url</code>. Open it
+              to continue DigiLocker / Meri Pehchaan. After authorization, the
+              browser returns to <code>/digilocker/callback</code>. Documents
+              arrive later via the server-to-server webhook.
             </p>
             <div className="note break-all">
-              {state.authorizationUrl || "(no authorizationUrl)"}
+              {state.authorizationUrl || "(no data.url)"}
             </div>
             <div className="actions">
               <button
@@ -1110,7 +924,7 @@ export function DigiLockerApp({
                 onClick={() => {
                   if (!state.authorizationUrl) {
                     showError(
-                      "No authorizationUrl available to open.",
+                      "No DigiLocker data.url available to open.",
                       "redirect-pending",
                     );
                     return;
@@ -1118,7 +932,7 @@ export function DigiLockerApp({
                   window.location.assign(state.authorizationUrl);
                 }}
               >
-                Open authorization URL
+                Open DigiLocker URL
               </button>
               <button
                 type="button"
@@ -1149,66 +963,14 @@ export function DigiLockerApp({
               </ul>
             </div>
             <div className="actions">
-              {uistreams ? (
-                <button
-                  type="button"
-                  className="button button-primary"
-                  disabled={state.loading}
-                  onClick={() => void loadUistreamsStatus()}
-                >
-                  Refresh UIStreams status
-                </button>
-              ) : state.accessPath === "explicit_token" ? (
-                state.accessTokenExchanged ? (
-                  <button
-                    type="button"
-                    className="button button-primary"
-                    disabled={state.loading}
-                    onClick={() => {
-                      if (!state.initialDecentroTransactionId) {
-                        showError(
-                          "No initial Decentro transaction id in this browser session. Initiate a session first (or use Mock mode).",
-                          "consent",
-                          "validation_error",
-                        );
-                        return;
-                      }
-                      void loadIssuedDocuments();
-                    }}
-                  >
-                    Continue to issued documents
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="button button-primary"
-                    disabled={state.loading}
-                    onClick={() => void exchangeAccessTokenThenContinue()}
-                  >
-                    {state.digilockerCodeExtracted
-                      ? "Exchange access token (server-sealed code)"
-                      : "Access-token required (mapping unset)"}
-                  </button>
-                )
-              ) : (
-                <button
-                  type="button"
-                  className="button button-primary"
-                  onClick={() => {
-                    if (!state.initialDecentroTransactionId) {
-                      showError(
-                        "No initial Decentro transaction id in this browser session. Initiate a session first (or use Mock mode).",
-                        "consent",
-                        "validation_error",
-                      );
-                      return;
-                    }
-                    void loadIssuedDocuments();
-                  }}
-                >
-                  Continue to issued documents (abstract path)
-                </button>
-              )}
+              <button
+                type="button"
+                className="button button-primary"
+                disabled={state.loading}
+                onClick={() => void loadUistreamsStatus()}
+              >
+                Refresh UIStreams status
+              </button>
               <button
                 type="button"
                 className="button button-secondary"
@@ -1228,9 +990,8 @@ export function DigiLockerApp({
               <p className="screen-lead">{state.gatedMessage}</p>
             </div>
             <div className="note">
-              Switch to <strong>Mock</strong> mode for a full local UI demo, or
-              keep DigiLocker API mode to verify wiring without claiming staging
-              success.
+              Switch to <strong>Mock</strong> for a local UI demo without
+              Decentro, or enable live + UIStreams flags for Atomic UIStreams.
             </div>
             <div className="actions">
               <button
@@ -1265,9 +1026,11 @@ export function DigiLockerApp({
               <h2>Issued documents</h2>
             </div>
             <p className="screen-lead">
-              {mock
-                ? "Documents returned from the mock issued-files service. Labels include MOCK so demo data is obvious."
-                : "Documents from POST /api/digilocker/issued-documents when live calls are enabled. With live gated, this step will show a gated error instead of invented data."}
+              {journey
+                ? `Choose the issued file that matches ${journey.documentName}. The session used the Decentro UIStream mapped for this requirement. Other returned documents stay listed and are not submitted.`
+                : mock
+                  ? "Documents returned from the mock issued-files service. Labels include MOCK so demo data is obvious."
+                  : "Documents from the UIStreams webhook (status poll) for the selected workflow — not a full DigiLocker wallet dump."}
             </p>
             <div className="note">
               {hasDocs ? (
@@ -1279,7 +1042,7 @@ export function DigiLockerApp({
                 ) : (
                   <>
                     <strong>{state.documents.length} document(s)</strong> from
-                    DigiLocker issued-files API.
+                    Atomic UIStreams callback / status for this workflow.
                   </>
                 )
               ) : mock ? (
@@ -1289,8 +1052,12 @@ export function DigiLockerApp({
                 </>
               ) : (
                 <>
-                  <strong>Empty result.</strong> No issued documents returned
-                  for this DigiLocker session.
+                  <strong>Empty result.</strong> No matching document was
+                  returned for this DigiLocker UIStream
+                  {journey
+                    ? ` (${journey.documentName} / ${journey.documentTypeCode})`
+                    : ""}
+                  . This is not treated as mock success.
                 </>
               )}
             </div>
@@ -1309,6 +1076,23 @@ export function DigiLockerApp({
                         <span>
                           {doc.issuer} · {doc.doctype}
                         </span>
+                        {(() => {
+                          const target = resolveJourneyForIssuedFile(journey, {
+                            name: doc.name,
+                            doctype: doc.doctype,
+                          });
+                          return (
+                            <span
+                              className={
+                                target ? "chip chip-match" : "chip chip-mismatch"
+                              }
+                            >
+                              {target
+                                ? `Matches ${target.documentName}`
+                                : "Not an open requirement"}
+                            </span>
+                          );
+                        })()}
                       </span>
                       <span className="chevron" aria-hidden="true">
                         ›
@@ -1376,7 +1160,7 @@ export function DigiLockerApp({
                 <span>
                   {mock
                     ? "Mock preview placeholder — no binary loaded"
-                    : "Metadata preview only — DigiLocker file bytes stay server-side"}
+                    : "Metadata preview — PDF bytes stay server-side until Download"}
                 </span>
               </div>
             </div>
@@ -1398,16 +1182,27 @@ export function DigiLockerApp({
               ))}
             </div>
             <div className="actions">
+              {selected && journeyBlocked ? (
+                <p className="form-error" role="status">
+                  This file does not match an open requirement. It will not be
+                  attached.
+                </p>
+              ) : null}
+              {selectedTarget &&
+              journey &&
+              selectedTarget.requirementId !== journey.requirementId ? (
+                <p className="form-error" role="status">
+                  This file matches {selectedTarget.documentName}, so it will be
+                  added to that requirement.
+                </p>
+              ) : null}
               <button
                 type="button"
                 className="button button-primary"
                 onClick={startDownload}
+                disabled={journeyBlocked}
               >
-                {mock
-                  ? "Download document (mock)"
-                  : isUistreamsMode(state.apiMode)
-                    ? "Download Aadhaar.pdf"
-                    : "Request DigiLocker download"}
+                {journeyBlocked ? "Does not match an open requirement" : "Use this document"}
               </button>
               <button
                 type="button"
@@ -1533,12 +1328,4 @@ function Screen({
 }) {
   const className = active ? "screen is-active" : "screen";
   return <section className={className}>{children}</section>;
-}
-
-function escapeHtml(value: string): string {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
 }

@@ -36,6 +36,15 @@ export type UistreamsFlowSession = {
   decentroTxnId: string;
   referenceId: string;
   uistream: string;
+  /** How uistream was chosen (requirement map / explicit / env). */
+  uistreamSource?:
+    | "requirement_mapping"
+    | "explicit_uistream"
+    | "env_default";
+  /** Student journey requirement correlated to this Decentro session. */
+  requirementId?: string;
+  documentTypeCode?: string;
+  requirementName?: string;
   /** Confirmed initiate response field data.url */
   url: string;
   status: UistreamsFlowStatus;
@@ -57,6 +66,10 @@ export type UistreamsFlowSessionPublic = {
   decentroTxnId: string;
   referenceId: string;
   uistream: string;
+  uistreamSource?: UistreamsFlowSession["uistreamSource"];
+  requirementId?: string;
+  documentTypeCode?: string;
+  requirementName?: string;
   status: UistreamsFlowStatus;
   lastResponseKey?: string;
   lastCallbackStatus?: string;
@@ -120,6 +133,10 @@ export function toPublicUistreamsSession(
     decentroTxnId: row.decentroTxnId,
     referenceId: row.referenceId,
     uistream: row.uistream,
+    uistreamSource: row.uistreamSource,
+    requirementId: row.requirementId,
+    documentTypeCode: row.documentTypeCode,
+    requirementName: row.requirementName,
     status: row.status,
     lastResponseKey: row.lastResponseKey,
     lastCallbackStatus: row.lastCallbackStatus,
@@ -135,6 +152,10 @@ export function saveUistreamsFlowSession(input: {
   referenceId: string;
   uistream: string;
   url: string;
+  requirementId?: string;
+  documentTypeCode?: string;
+  requirementName?: string;
+  uistreamSource?: UistreamsFlowSession["uistreamSource"];
   now?: Date;
 }): UistreamsFlowSession {
   const now = input.now ?? new Date();
@@ -154,6 +175,10 @@ export function saveUistreamsFlowSession(input: {
     decentroTxnId: input.decentroTxnId,
     referenceId: input.referenceId,
     uistream: input.uistream,
+    uistreamSource: input.uistreamSource ?? existing?.uistreamSource,
+    requirementId: input.requirementId ?? existing?.requirementId,
+    documentTypeCode: input.documentTypeCode ?? existing?.documentTypeCode,
+    requirementName: input.requirementName ?? existing?.requirementName,
     url: input.url,
     status: "initiated",
     documents: existing?.documents ?? [],

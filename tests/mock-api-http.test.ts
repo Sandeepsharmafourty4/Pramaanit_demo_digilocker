@@ -42,7 +42,7 @@ describe("Mock DigiLocker HTTP API (node:http)", () => {
     });
   });
 
-  it("creates session, lists three sample docs, and downloads without Base64", async () => {
+  it("creates session, lists sample docs including the original catalogue, and downloads without Base64", async () => {
     await withServer(async (baseUrl) => {
       const sessionResponse = await fetch(`${baseUrl}/api/mock/session`, {
         method: "POST",
@@ -71,7 +71,11 @@ describe("Mock DigiLocker HTTP API (node:http)", () => {
         success: boolean;
         data: { documents: Array<{ id: string }> };
       };
-      assert.equal(listPayload.data.documents.length, 3);
+      const ids = listPayload.data.documents.map((doc) => doc.id);
+      assert.ok(ids.includes("mock-doc-aadhaar"));
+      assert.ok(ids.includes("mock-doc-pan"));
+      assert.ok(ids.includes("mock-doc-marksheet"));
+      assert.ok(ids.includes("mock-doc-10th-marksheet"));
 
       const downloadResponse = await fetch(`${baseUrl}/api/mock/download`, {
         method: "POST",

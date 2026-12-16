@@ -79,7 +79,7 @@ describe("Atomic UIStreams initiate service (mock transport)", () => {
 
   it("builds Decentro body with confirmed required fields and no Classic-only keys", () => {
     const svc = new UistreamsInitiateService(testClient(), testOpts);
-    const body = svc.buildRequest({
+    const { body } = svc.buildRequest({
       ...requiredInput,
       referenceId: "ref-uis-1",
       skipSurvey: true,
@@ -96,7 +96,7 @@ describe("Atomic UIStreams initiate service (mock transport)", () => {
     assert.equal(body.uistream, requiredInput.uistream);
     assert.equal(body.skip_survey, true);
     const defaults = svc.buildRequest(requiredInput);
-    assert.equal(defaults.skip_survey, true);
+    assert.equal(defaults.body.skip_survey, true);
     assert.equal(
       Object.prototype.hasOwnProperty.call(body, "consent_purpose"),
       false,
@@ -109,7 +109,7 @@ describe("Atomic UIStreams initiate service (mock transport)", () => {
 
   it("includes aligned callback_url when only a public origin is provided", () => {
     const svc = new UistreamsInitiateService(testClient(), testOpts);
-    const body = svc.buildRequest({
+    const { body } = svc.buildRequest({
       ...requiredInput,
       callbackUrl: "https://produce-tannery-legume.ngrok-free.dev",
       referenceId: "ref-uis-origin-only",
@@ -160,16 +160,16 @@ describe("Atomic UIStreams initiate service (mock transport)", () => {
     const svc = new UistreamsInitiateService(testClient(), testOpts);
     const a = svc.buildRequest(requiredInput);
     const b = svc.buildRequest(requiredInput);
-    assert.ok(a.reference_id.length > 0);
-    assert.ok(b.reference_id.length > 0);
-    assert.notEqual(a.reference_id, b.reference_id);
+    assert.ok(a.body.reference_id.length > 0);
+    assert.ok(b.body.reference_id.length > 0);
+    assert.notEqual(a.body.reference_id, b.body.reference_id);
   });
 
   it("resolves callback_url from env when the client omits it (FE path)", () => {
     if (env.DIGILOCKER_UISTREAMS_CALLBACK_URL) {
       // Matches production FE: no callbackUrl in POST body — server env + align.
       const svc = new UistreamsInitiateService(testClient(), testOpts);
-      const body = svc.buildRequest({
+      const { body } = svc.buildRequest({
         consent: true,
         purpose: requiredInput.purpose,
         redirectUrl: requiredInput.redirectUrl,

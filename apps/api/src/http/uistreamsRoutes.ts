@@ -110,6 +110,7 @@ export function createUistreamsRoutes(deps: UistreamsRouteDeps = {}): Route[] {
               "Ingress-token path is required for forge protection; register the full callback_url Decentro will POST to (aligned path includes ingress token).",
               "Browser redirect_url is not the vendor webhook. Documents arrive via S2S callback_url only.",
               "Render E2E: initiate + callback_url + status must share the Render API process; leave CALLBACK_RELAY_ORIGIN unset and BUFFER_ORPHAN_CALLBACKS=false.",
+              "Student requirements map to documented uistream IDs server-side; DIGILOCKER_UISTREAMS_ID is fallback only. Merchant enablement for DIGILOCKER_CLASS_X_MARKSHEET (and others) is UNCONFIRMED until Decentro confirms — error_invalid_uistream means ask Decentro to enable the stream, not that the wallet is empty.",
             ],
           },
         });
@@ -123,13 +124,16 @@ export function createUistreamsRoutes(deps: UistreamsRouteDeps = {}): Route[] {
         const body = (req.body ?? {}) as Record<string, unknown>;
         requireExplicitConsent(body.consent);
 
+        // callback_url / redirect_url are environment-controlled only.
+        // Do not accept request-body overrides (prevents silent localhost substitution).
         const result = await initiate.initiate({
           consent: true,
           referenceId: optionalString(body.referenceId),
           purpose: optionalString(body.purpose),
-          callbackUrl: optionalString(body.callbackUrl),
-          redirectUrl: optionalString(body.redirectUrl),
           uistream: optionalString(body.uistream),
+          requirementId: optionalString(body.requirementId),
+          documentTypeCode: optionalString(body.documentTypeCode),
+          requirementName: optionalString(body.requirementName),
           additionalData: body.additionalData,
           skipSurvey: optionalBoolean(body.skipSurvey),
           disableMultipleTabs: optionalBoolean(body.disableMultipleTabs),
@@ -161,6 +165,11 @@ export function createUistreamsRoutes(deps: UistreamsRouteDeps = {}): Route[] {
             pocSessionId: result.pocSessionId,
             ownershipToken: result.ownershipToken,
             flowExpiresAt: result.flowExpiresAt,
+            uistream: result.flowSession.uistream,
+            uistreamSource: result.uistreamResolution.source,
+            requirementId: result.flowSession.requirementId ?? null,
+            documentTypeCode: result.flowSession.documentTypeCode ?? null,
+            requirementName: result.flowSession.requirementName ?? null,
             flow: toPublicUistreamsSession(result.flowSession),
           },
         });
@@ -352,7 +361,7 @@ export function createUistreamsRoutes(deps: UistreamsRouteDeps = {}): Route[] {
         sendBinaryFile(res, 200, {
           buffer: decoded.buffer,
           mimeType: sealed.mimeType || "application/pdf",
-          fileName: sealed.fileName || "Aadhaar.pdf",
+          fileName: sealed.fileName || "document.pdf",
         });
       },
     },
